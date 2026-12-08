@@ -12,6 +12,11 @@ export type Session = {
   terminalId: string | null;
   status: Status;
   stateChangedAt: number;
+  createdAt?: number | null;
+  lastMessageAt?: number | null;
+  sleepingBot?: boolean;
+  pausedBot?: boolean;
+  sleepingWorker?: boolean;
   titleExact?: boolean;
   paneKey?: string;
   tabId?: string | null;

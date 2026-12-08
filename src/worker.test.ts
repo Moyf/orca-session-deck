@@ -2,6 +2,8 @@ import { assert, hostError, mockHost, mountWorker, test } from "orca/testing";
 import * as implementation from "./worker";
 const main = { ...implementation, default: (orca: Parameters<typeof implementation.activateWithRuntime>[0]) => implementation.activateWithRuntime(orca, null) };
 import { sessionKey, statusOf, visibleSessions } from "./model";
+import type { LocalRuntime } from "./local-runtime.cjs";
+import type { Navigation, Session } from "./protocol";
 
 const workspace = {
   id: "folder:demo",
@@ -46,6 +48,44 @@ const events = [
   "workspace.created",
   "workspace.removed",
 ];
+
+test("actual deck.open handler cancels an older row click while admitting the newer target", async () => {
+  const rows: Session[] = ["one", "two"].map(id => ({ id, source: "orca", workspaceId: workspace.id,
+    workspace: workspace.name, hostId: "local", title: id, provider: "codex", sessionId: id,
+    terminalId: null, status: "done", stateChangedAt: 100 }));
+  const pending: { row: Session; signal?: AbortSignal; resolve: (value: Navigation) => void }[] = [];
+  const runtime: LocalRuntime = {
+    inventory: async () => ({ sessions: rows, relations: [], warnings: [], coverage: {
+      workspaces: 1, agentRows: 2, missing: 0, remote: 0, ambiguous: 0, noTab: 0,
+      unreadUnknown: 0, botHomes: 0, botRows: 0, openChatTabs: 2 } }),
+    activeSession: async () => null,
+    open: (row, signal) => new Promise(resolve => { pending.push({ row, signal, resolve }); }),
+  };
+  const main = { ...implementation, default: (orca: Parameters<typeof implementation.activateWithRuntime>[0]) => implementation.activateWithRuntime(orca, runtime) };
+  const worker = await mountWorker(main, { host: mockHost({ capabilities, results: base }), events });
+  const untilPending = async (count: number) => {
+    for (let attempts = 0; pending.length < count && attempts < 100; attempts++) await Promise.resolve();
+    assert.equal(pending.length, count);
+  };
+  try {
+    const first = worker.request("deck.open", { id: "one" });
+    await untilPending(1);
+    const duplicate = await worker.request("deck.open", { id: "one" });
+    assert.equal(duplicate.ok, false);
+    assert.equal(pending[0].signal?.aborted, false);
+    const second = worker.request("deck.open", { id: "two" });
+    await untilPending(2);
+    assert.equal(pending[0].signal?.aborted, true);
+    assert.equal(pending[1].signal?.aborted, false);
+    pending[0].resolve({ ok: false, exact: false, message: "Superseded" });
+    assert.equal((await first).ok, false);
+    // Finishing the old handler must not clear the newer in-flight request.
+    assert.equal((await worker.request("deck.open", { id: "two" })).ok, false);
+    pending[1].resolve({ ok: true, exact: true, message: "Confirmed two" });
+    assert.equal((await second).exact, true);
+    assert.deepEqual(worker.refusals, []);
+  } finally { await worker.deactivate(); }
+});
 
 test("status bar omits completed sessions and honors the default-on visibility preference", async () => {
   for (const setting of [undefined, false, true]) {

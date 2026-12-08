@@ -162,7 +162,7 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
     }
     return publish();
   }
-  const openInFlight = new Set<string>();
+  let opening: { id: string; controller: AbortController } | null = null;
   orca.panels.handle("deck.get", ({ refresh: force }) =>
     serial(() => (force || !snapshot.checkedAt ? refresh() : Promise.resolve(snapshot))),
   );
@@ -179,17 +179,23 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
     }
   });
   orca.panels.handle("deck.open", async ({ id }, { signal }): Promise<Navigation> => {
-    if (openInFlight.has(id))
+    if (opening?.id === id)
       return {
         ok: false,
         exact: false,
         message: "Navigation is already pending; no duplicate request sent.",
       };
-    openInFlight.add(id);
+    opening?.controller.abort();
+    const request = { id, controller: new AbortController() };
+    opening = request;
+    const cancel = () => request.controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) cancel();
+    const navigationSignal = request.controller.signal;
     try {
       const fresh = await serial(refresh);
       const row = fresh.sessions.find((candidate) => candidate.id === id);
-      if (signal.aborted || disposed)
+      if (navigationSignal.aborted || disposed)
         return { ok: false, exact: false, message: "Navigation cancelled before switching." };
       if (!row || row.status === "offline" || fresh.error)
         return {
@@ -198,7 +204,9 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
           message: "Session is missing or offline. Refresh before retrying.",
         };
       if (row.terminalId) {
-        const result = await orca.host.call("terminal.focus", { terminalId: row.terminalId });
+        const result = await orca.host.call("terminal.focus", { terminalId: row.terminalId }, { signal: navigationSignal });
+        if (navigationSignal.aborted || disposed)
+          return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
         return {
           ok: result.focused,
           exact: result.focused,
@@ -208,11 +216,15 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
         };
       }
       if (runtime) {
-        const answer = await runtime.open(row, signal);
-        await serial(refresh);
+        const answer = await runtime.open(row, navigationSignal);
+        // Reconcile independently; the navigation reply must not wait behind a
+        // full inventory/roster refresh and outlive the panel request deadline.
+        if (!navigationSignal.aborted && !disposed) void serial(refresh).catch(() => undefined);
         return answer;
       }
-      const result = await orca.host.call("workspace.open", { workspaceId: row.workspaceId });
+      const result = await orca.host.call("workspace.open", { workspaceId: row.workspaceId }, { signal: navigationSignal });
+      if (navigationSignal.aborted || disposed)
+        return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
       if (!result.opened)
         return { ok: false, exact: false, message: "Orca did not confirm opening the workspace." };
       return {
@@ -228,7 +240,8 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
         message: `Navigation was not confirmed (${errorCode(error)}); no request was repeated.`,
       };
     } finally {
-      openInFlight.delete(id);
+      signal.removeEventListener("abort", cancel);
+      if (opening === request) opening = null;
     }
   });
   orca.commands.register("refresh", () =>
@@ -300,6 +313,7 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   scheduleRefresh();
   stop = () => {
     disposed = true;
+    opening?.controller.abort();
     clearInterval(interval);
     if (timer) clearTimeout(timer);
     subscriptions.forEach((sub) => sub.dispose());

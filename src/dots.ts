@@ -1,7 +1,7 @@
 import { visibleSessions } from "./model";
 import type { Relation, Session, Snapshot } from "./protocol";
 import { botAvatar, labelBotSession, readBotLayout, resolveLinks, splitLights, type BotLayout } from "./bot-layout";
-import { curve, incident, lightTitle, readControls } from "./light-visuals";
+import { curve, incident, lightTitle, readControls, sortSessions } from "./light-visuals";
 import { inventoryView } from "./inventory-view";
 
 function element<K extends keyof HTMLElementTagNameMap>(id: string, name: K) {
@@ -19,11 +19,19 @@ const tooltip = element("tooltip", "div");
 const notice = element("notice", "p");
 const feedback = element("feedback", "p");
 const filters = element("filters", "form");
+const settingsToggle = element("settings-toggle", "button");
+const settingsOptions = element("settings-options", "div");
+const sessionScroll = element("session-scroll", "div");
 const search = element("search", "input");
 const showNames = element("show-names", "input");
 const showConnections = element("show-connections", "input");
+const hideSleepingBots = element("hide-sleeping-bots", "input");
+const hidePausedBots = element("hide-paused-bots", "input");
+const hideSleepingWorkers = element("hide-sleeping-workers", "input");
 const completed = element("completed", "select");
 const state = element("state", "select");
+const layout = element("layout", "select");
+const sort = element("sort", "select");
 const refresh = element("refresh", "button");
 const refreshStatus = element("refresh-status", "span");
 const inventory = element("inventory", "footer");
@@ -31,7 +39,6 @@ const inventoryCount = element("inventory-count", "span");
 const inventoryFiltered = element("inventory-filtered", "span");
 const inventoryFacts = element("inventory-facts", "dl");
 const inventoryNotes = element("inventory-notes", "ul");
-const inventoryNotesCount = element("inventory-notes-count", "span");
 
 type Light = { button: HTMLButtonElement; label: HTMLSpanElement; lamp: HTMLSpanElement; row: Session };
 const lights = new Map<string, Light>();
@@ -46,7 +53,14 @@ function drawLinks() {
   linksSvg.style.display = showConnections.checked ? "" : "none";
   const active = showConnections.checked ? incident(links, activeNode) : [];
   const linked = new Set(active.flatMap(link => [link.from, link.to]));
-  for (const [id, light] of lights) light.button.classList.toggle("linked-node", linked.has(id));
+  const parentBots = new Set(active.filter(link => link.to === activeNode &&
+    lights.get(link.from)?.button.classList.contains("bot-light")).map(link => link.from));
+  const siblingLinks = new Set(links.filter(link => parentBots.has(link.from) && link.to !== activeNode));
+  const siblings = new Set([...siblingLinks].map(link => link.to));
+  for (const [id, light] of lights) {
+    light.button.classList.toggle("linked-node", linked.has(id));
+    light.button.classList.toggle("sibling-node", siblings.has(id) && !linked.has(id));
+  }
   if (!showConnections.checked) { linksSvg.replaceChildren(); return; }
   const origin = board.getBoundingClientRect();
   const paths = links.flatMap((link) => {
@@ -66,7 +80,10 @@ function drawLinks() {
       return path;
     };
     const path = makePath();
-    if (activeNode !== from && activeNode !== to) return [path];
+    if (activeNode !== from && activeNode !== to) {
+      if (siblingLinks.has(link)) path.classList.add("sibling-link");
+      return [path];
+    }
     path.classList.add("active-link");
     const flow = makePath();
     flow.classList.add("link-flow");
@@ -76,7 +93,7 @@ function drawLinks() {
 }
 let snapshot: Snapshot | null = null;
 let activeTooltip: Light | null = null;
-let pendingId: string | null = null;
+let pendingOpen: { id: string; controller: AbortController } | null = null;
 let noticeError = "";
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -136,22 +153,27 @@ async function readCurrentSession() {
 
 async function open(light: Light) {
   const { row } = light;
-  if (pendingId || row.status === "offline") return;
-  pendingId = row.id;
+  if (pendingOpen?.id === row.id || row.status === "offline") return;
+  pendingOpen?.controller.abort();
+  const request = { id: row.id, controller: new AbortController() };
+  pendingOpen = request;
   hideTooltip();
   light.button.setAttribute("aria-busy", "true");
   clearTimeout(feedbackTimer);
   feedback.hidden = true;
   try {
-    const result = await orca.plugin.request("deck.open", { id: row.id });
+    const result = await orca.plugin.request("deck.open", { id: row.id }, { signal: request.controller.signal, timeoutMs: 30000 });
+    if (pendingOpen !== request || panelClosed) return;
     feedback.textContent = result.message;
     feedback.dataset.failed = String(!result.ok);
   } catch {
+    if (pendingOpen !== request || panelClosed) return;
     feedback.textContent = "Navigation was not confirmed.";
     feedback.dataset.failed = "true";
   } finally {
-    pendingId = null;
     light.button.removeAttribute("aria-busy");
+    if (pendingOpen !== request || panelClosed) return;
+    pendingOpen = null;
     if (light.button.isConnected && (light.button.matches(":hover") || light.button.matches(":focus-visible"))) showTooltip(light);
     feedback.hidden = false;
     void readCurrentSession();
@@ -180,6 +202,7 @@ function createLight(row: Session): Light {
 }
 
 function render() {
+  board.dataset.layout = layout.value;
   deck.classList.toggle("hide-names", !showNames.checked);
   botDeck.classList.toggle("hide-names", !showNames.checked);
   if (!snapshot) {
@@ -188,13 +211,19 @@ function render() {
   }
   const query = search.value.trim().toLowerCase();
   const selected = snapshot.sessions
+    .filter(row => !(hideSleepingBots.checked && row.sleepingBot) &&
+      !(hidePausedBots.checked && row.pausedBot) && !(hideSleepingWorkers.checked && row.sleepingWorker))
     .map(row => labelBotSession(row, botLayout))
     .filter(row => !query || `${lightTitle(row)} ${row.title} ${row.workspace} ${row.provider}`.toLowerCase().includes(query));
   const group = splitLights(selected, botLayout);
   const regular = visibleSessions(group.sessions, state.value, completed.value, Date.now());
   const visibleBots = visibleSessions(group.bots, state.value, "all", Date.now());
   const totalVisible = regular.length + visibleBots.length;
-  const rows = [...visibleBots, ...regular].slice(0, 150);
+  const existingOrder = new Map([...lights.keys()].map((id, index) => [id, index]));
+  const matching = [...visibleBots, ...regular];
+  // Remember default positions independently of the selected sort.
+  for (const row of matching) if (!existingOrder.has(row.id)) existingOrder.set(row.id, existingOrder.size);
+  const rows = [...sortSessions(visibleBots, sort.value, existingOrder), ...sortSessions(regular, sort.value, existingOrder)].slice(0, 150);
   const botIds = new Set(group.bots.map(row => row.id));
   botsSection.hidden = !visibleBots.length;
   const ids = new Set(rows.map(row => row.id));
@@ -204,7 +233,8 @@ function render() {
     light.button.remove();
     lights.delete(id);
   }
-  // Keep existing lamps in place when status changes; only membership changes add/remove lamps.
+  // Keep lamp identity when sorting, and preserve the default order independently of DOM order.
+  const cursors = new Map([[botDeck, botDeck.firstElementChild], [deck, deck.firstElementChild]]);
   for (const row of rows) {
     const isBot = botIds.has(row.id);
     const container = isBot ? botDeck : deck;
@@ -212,9 +242,10 @@ function render() {
     if (!light) {
       light = createLight(row);
       lights.set(row.id, light);
-      container.append(light.button);
     }
-    if (light.button.parentElement !== container) container.append(light.button);
+    const cursor = cursors.get(container) ?? null;
+    if (light.button !== cursor) container.insertBefore(light.button, cursor);
+    cursors.set(container, light.button.nextElementSibling);
     light.button.classList.toggle("bot-light", isBot);
     // Inventory and the local avatar layout arrive independently. Reconcile the
     // image even when this lamp already exists (including late layout/refresh).
@@ -242,6 +273,12 @@ function render() {
     if (row.status === "offline") light.button.setAttribute("aria-disabled", "true");
     else light.button.removeAttribute("aria-disabled");
   }
+  for (const id of existingOrder.keys()) {
+    const light = lights.get(id);
+    if (!light) continue;
+    lights.delete(id);
+    lights.set(id, light);
+  }
   links = resolveLinks(snapshot.sessions, botLayout, snapshot.relations)
     .filter(link => ids.has(link.from) && ids.has(link.to));
   drawLinks();
@@ -264,8 +301,6 @@ function render() {
     const item = document.createElement("li"); item.textContent = note; return item;
   }));
   inventoryNotes.hidden = !info.notes.length;
-  inventoryNotesCount.textContent = `${info.notes.length} note${info.notes.length === 1 ? "" : "s"}`;
-  inventoryNotesCount.hidden = !info.notes.length;
 }
 
 let revision = 0;
@@ -305,15 +340,25 @@ async function readDeck(force: boolean) {
 }
 
 filters.addEventListener("submit", event => event.preventDefault());
+function setSettingsOpen(open: boolean) {
+  settingsOptions.hidden = !open;
+  settingsToggle.setAttribute("aria-expanded", String(open));
+}
+settingsToggle.addEventListener("click", () => setSettingsOpen(settingsOptions.hasAttribute("hidden")));
 const preferencesKey = "session-deck.controls.v1";
 try {
   const saved = readControls(JSON.parse(localStorage.getItem(preferencesKey) || "null"));
-  state.value = saved.state; completed.value = saved.completed;
+  state.value = saved.state; completed.value = saved.completed; layout.value = saved.layout; sort.value = saved.sort;
   showNames.checked = saved.showNames; showConnections.checked = saved.showConnections;
+  hideSleepingBots.checked = saved.hideSleepingBots;
+  hidePausedBots.checked = saved.hidePausedBots;
+  hideSleepingWorkers.checked = saved.hideSleepingWorkers;
 } catch { /* Defaults remain usable when local storage is unavailable. */ }
 filters.addEventListener("input", () => {
-  try { localStorage.setItem(preferencesKey, JSON.stringify({ state: state.value, completed: completed.value,
-    showNames: showNames.checked, showConnections: showConnections.checked })); } catch { /* No new storage capability. */ }
+  try { localStorage.setItem(preferencesKey, JSON.stringify({ state: state.value, completed: completed.value, layout: layout.value, sort: sort.value,
+    showNames: showNames.checked, showConnections: showConnections.checked,
+    hideSleepingBots: hideSleepingBots.checked, hidePausedBots: hidePausedBots.checked,
+    hideSleepingWorkers: hideSleepingWorkers.checked })); } catch { /* No new storage capability. */ }
   render();
 });
 refresh.addEventListener("click", () => {
@@ -325,8 +370,15 @@ window.addEventListener("resize", hideTooltip);
 const resize = new ResizeObserver(drawLinks);
 resize.observe(board);
 resize.observe(botDeck);
-window.addEventListener("scroll", hideTooltip, { passive: true });
-window.addEventListener("keydown", event => { if (event.key === "Escape") hideTooltip(); });
+sessionScroll.addEventListener("scroll", hideTooltip, { passive: true });
+window.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  hideTooltip();
+  if (!settingsOptions.hasAttribute("hidden") && (settingsOptions.contains(document.activeElement) || document.activeElement === settingsToggle)) {
+    setSettingsOpen(false);
+    settingsToggle.focus();
+  }
+});
 const subscription = orca.plugin.on("deck.changed", apply);
 // Workspace events do not cover switches between tabs in the same workspace.
 // Read only selection metadata while this panel is visible, not the full inventory.
@@ -334,6 +386,8 @@ const currentTimer = setInterval(() => { void readCurrentSession(); }, 1500);
 document.addEventListener("visibilitychange", readCurrentSession);
 window.addEventListener("pagehide", () => {
   panelClosed = true;
+  pendingOpen?.controller.abort();
+  pendingOpen = null;
   clearInterval(currentTimer);
   document.removeEventListener("visibilitychange", readCurrentSession);
   subscription.dispose();

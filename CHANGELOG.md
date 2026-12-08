@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.3] — 2026-12-08
+
+### Fixed
+- Wait for Orca to select a workspace before activating its chat tab. Confirm the exact tab before marking it read, and let a newer click supersede an older one.
+
+### Added
+- Add default, last message, creation time and name sorting within each session group.
+- Group the optional sleeping Bot, paused Bot and sleeping worker filters under Bot filters.
+- Add a remembered Layout preference: Flow is the default, with shorter labels keeping their natural width and long labels leaving room for a second session; Equal columns is available as an alternative.
+
+### Changed
+- Highlight a Bot's other connected sessions with subtle, solid green links without flow animation.
+- Move sidebar controls behind a settings gear and keep the inventory summary at the bottom, with Details opening upward.
+- Mark the active session with a soft-red triangle centered above its light when names are hidden.
+- Label the completed-session time filter **Completed in**.
+
 ## [0.1.2] — 2026-12-08
 
 - Underlined the currently selected session's name and added a centered dot when names are hidden.

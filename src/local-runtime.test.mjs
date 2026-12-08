@@ -38,6 +38,46 @@ test('canonical Home identification uses verified root/current metadata, never a
   assert.equal(annotateBotHome(row, { ...bot, folderWorkspaceId: 'other' }, chats, shown).botHomeChat, undefined);
 });
 
+test('Bot filters require host inactivity or an exact paused Bot, and leave ordinary workspaces alone', async () => {
+  const quiet = { hostId: 'local', bot: 'Fixture Bot', isActive: false, status: 'inactive',
+    hasAttachedPty: false, liveTerminalCount: 0, unverifiableTerminalCount: 0, hasHostSidebarActivity: false };
+  const worktrees = [
+    { ...quiet, worktreeId: 'folder:home', botHome: true },
+    { ...quiet, worktreeId: 'folder:worker' },
+    { ...quiet, worktreeId: 'folder:awake', hasHostSidebarActivity: true },
+    { ...quiet, worktreeId: 'folder:selected', isActive: true },
+    { ...quiet, worktreeId: 'folder:unverified', unverifiableTerminalCount: undefined },
+    { ...quiet, worktreeId: 'folder:other', bot: undefined },
+  ];
+  const snapshots = worktrees.map(({ worktreeId }) => ({ worktree: worktreeId,
+    tabs: [{ id: 'tab', type: 'agent-session', sessionId: worktreeId, chatStatus: { state: 'done' } }] }));
+  const bot = { id: 'bot', hostId: 'local', name: quiet.bot, folderWorkspaceId: 'home', paused: true };
+  let bots = [bot];
+  const runtime = createLocalRuntime(async () => ({ metadata: { runtimeId: 'fixture' }, read: async method => {
+    switch (method) {
+      case 'worktree.ps': return { worktrees };
+      case 'session.tabs.listAll': return { snapshots };
+      case 'agentActivity.orchestration': return { contexts: {} };
+      case 'agentActivity.marks': return { marks: null };
+      case 'bots.list': return { bots };
+      default: assert.fail(`Unexpected method: ${method}`);
+    }
+  } }));
+  const enabledFilters = async () => Object.fromEntries((await runtime.inventory()).sessions.map(row => [
+    row.workspaceId, ['sleepingBot', 'pausedBot', 'sleepingWorker'].filter(filter => row[filter]),
+  ]));
+  assert.deepEqual(await enabledFilters(), {
+    'folder:home': ['sleepingBot', 'pausedBot'],
+    'folder:worker': ['sleepingWorker'],
+    'folder:awake': [],
+    'folder:selected': [],
+    'folder:unverified': [],
+    'folder:other': [],
+  });
+  bots = [bot, { ...bot, id: 'duplicate' }];
+  assert.deepEqual((await enabledFilters())['folder:home'], ['sleepingBot']);
+});
+
 test('full pane inventory recovers missing provider IDs without collapsing distinct chats; exact Unicode tab title wins', () => {
   const result = projectInventory({ worktrees: [workspace], truncated: false, runtimeId: 'runtime' }, tabs);
   assert.equal(result.sessions.length, 1);
@@ -130,4 +170,104 @@ test('Bot activation proves owner, canonical root/current pane and active tab, u
   shown.places.push(shown.places[0]);
   assert.equal((await runtime.open(row)).ok, false);
   assert.equal(calls.filter(method => method === 'bots.chats.open').length, 1);
+});
+
+// The real Windows host acknowledges workspace requests before the renderer
+// selects them, and tab focus is ignored while that workspace is inactive.
+function navigationFixture(options = {}) {
+  let clock = 0, activeWorkspace = options.cross ? 'origin' : workspace.worktreeId;
+  let activeTab = 'other', workspaceRequested = false, tabRequested = false, targetSamples = 0;
+  const calls = [], controller = new AbortController();
+  const row = projectInventory({ worktrees: [workspace], runtimeId: 'runtime' }, tabs).sessions[0];
+  const runtime = createLocalRuntime(async () => ({ metadata: { runtimeId: 'runtime' }, read: async (method, params) => {
+    calls.push({ method, params, at: clock, activeWorkspace, activeTab });
+    if (method === 'worktree.ps') {
+      if (workspaceRequested && clock >= (options.workspaceDelay ?? 360)) activeWorkspace = workspace.worktreeId;
+      options.onWorkspace?.({ controller, clock, tabRequested, setActive: id => { activeWorkspace = id; } });
+      return { truncated: false, worktrees: [{ ...workspace, isActive: activeWorkspace === workspace.worktreeId },
+        ...(activeWorkspace !== workspace.worktreeId ? [{ worktreeId: activeWorkspace, hostId: 'local', isActive: true }] : [])] };
+    }
+    if (method === 'worktree.activate') { workspaceRequested = true; return { activated: true, hostWindow: 'requested' }; }
+    if (method === 'session.tabs.activate') {
+      assert.equal(activeWorkspace, workspace.worktreeId, 'must not send focus before actual workspace readback');
+      tabRequested = true;
+      return { ...tabs.snapshots[0], activeTabId: activeTab };
+    }
+    if (method === 'session.tabs.list') {
+      if (tabRequested && clock >= (options.cross ? 720 : 360)) activeTab = 'target';
+      if (activeTab === 'target') targetSamples++;
+      const result = { ...tabs.snapshots[0], activeTabId: activeTab };
+      options.onTabs?.({ controller, clock, tabRequested, targetSamples, result });
+      return result;
+    }
+    if (method === 'agentActivity.setRead') return { applied: true };
+    throw Error(method);
+  } }), { now: () => clock, pause: async () => { clock += 120; } });
+  return { runtime, row, controller, calls };
+}
+
+test('cross-workspace acknowledgement is not readiness; one exact activation follows actual selection and delayed stable readback', async () => {
+  const fixture = navigationFixture({ cross: true });
+  const result = await fixture.runtime.open(fixture.row, fixture.controller.signal);
+  assert.equal(result.exact, true);
+  const activation = fixture.calls.filter(c => c.method === 'session.tabs.activate');
+  assert.equal(activation.length, 1);
+  assert.ok(activation[0].at >= 360);
+  const mark = fixture.calls.filter(c => c.method === 'agentActivity.setRead');
+  assert.equal(mark.length, 1);
+  assert.ok(mark[0].at >= 840, 'two consecutive exact samples precede mark-read');
+  assert.deepEqual(mark[0].params, { paneKeys: [pane], read: true, upToTimestamp: 100 });
+});
+
+test('same-workspace delayed tab publication is observed, not retried', async () => {
+  const f = navigationFixture();
+  assert.equal((await f.runtime.open(f.row)).exact, true);
+  assert.equal(f.calls.filter(c => c.method === 'session.tabs.activate').length, 1);
+  assert.equal(f.calls.some(c => c.method === 'worktree.activate'), false);
+});
+
+test('cancellation while waiting for workspace sends neither tab activation nor read mark', async () => {
+  const f = navigationFixture({ cross: true, onWorkspace: ({ controller, clock }) => { if (clock >= 120) controller.abort(); } });
+  assert.equal((await f.runtime.open(f.row, f.controller.signal)).exact, false);
+  assert.equal(f.calls.some(c => ['session.tabs.activate', 'agentActivity.setRead'].includes(c.method)), false);
+});
+
+test('delivered but never selected workspace times out without exact-tab mutation or acknowledgement', async () => {
+  const f = navigationFixture({ cross: true, workspaceDelay: Infinity });
+  assert.equal((await f.runtime.open(f.row)).exact, false);
+  assert.equal(f.calls.filter(c => c.method === 'worktree.activate').length, 1);
+  assert.equal(f.calls.some(c => ['session.tabs.activate', 'agentActivity.setRead'].includes(c.method)), false);
+});
+
+test('abort during exact readback never acknowledges even when both active IDs match', async () => {
+  const f = navigationFixture({ onTabs: ({ controller, targetSamples }) => { if (targetSamples === 2) controller.abort(); } });
+  assert.equal((await f.runtime.open(f.row, f.controller.signal)).exact, false);
+  assert.equal(f.calls.some(c => c.method === 'agentActivity.setRead'), false);
+});
+
+test('later workspace/tab intent wins before or after activation; no retries or read marks', async () => {
+  for (const options of [
+    { cross: true, onWorkspace: ({ clock, setActive }) => { if (clock >= 120) setActive('newer-workspace'); } },
+    { onTabs: ({ tabRequested, result }) => { if (tabRequested) result.activeTabId = 'newer-tab'; } },
+    { onTabs: ({ targetSamples, result }) => { if (targetSamples >= 2) result.activeTabId = 'other'; } },
+    { cross: true, onTabs: ({ clock, result }) => { if (clock >= 360) result.activeTabId = 'newer-tab'; } },
+  ]) {
+    const f = navigationFixture(options);
+    assert.equal((await f.runtime.open(f.row)).exact, false);
+    assert.equal(f.calls.some(c => c.method === 'agentActivity.setRead'), false);
+    assert.ok(f.calls.filter(c => c.method === 'session.tabs.activate').length <= 1);
+  }
+});
+
+test('target replacement, duplicate session, or unconfirmed timeout never marks read', async () => {
+  for (const change of [
+    result => { result.tabs = result.tabs.map(t => ({ ...t, sessionId: 'replacement' })); },
+    result => { result.tabs = [...result.tabs, { ...result.tabs[0], id: 'duplicate-session' }]; },
+    result => { result.activeTabId = 'other'; },
+  ]) {
+    const f = navigationFixture({ onTabs: ({ tabRequested, result }) => { if (tabRequested) change(result); } });
+    assert.equal((await f.runtime.open(f.row)).exact, false);
+    assert.equal(f.calls.filter(c => c.method === 'session.tabs.activate').length, 1);
+    assert.equal(f.calls.some(c => c.method === 'agentActivity.setRead'), false);
+  }
 });

@@ -17,9 +17,11 @@ const snapshot = { sessions: [row('parent', true, false), row('owner', true, nul
   coverage: { workspaces: 185, agentRows: 5, missing: 0, remote: 0, ambiguous: 0, noTab: 0, unreadUnknown: 2, botHomes: 1, botRows: 2, openChatTabs: 5 },
   relations: [{ from: 'parent', to: 'unread', kind: 'parent', label: 'Verified creating session' },
     { from: 'owner', to: 'read', kind: 'owner', label: 'Verified Bot owner; exact creating chat unknown' }] };
-Object.assign(snapshot.sessions[0], { title: '主聊天', botHomeChat: true, botName: 'Fixture Bot' });
-Object.assign(snapshot.sessions[1], { title: 'Home', botHomeChat: false, botName: 'Fixture Bot' });
+Object.assign(snapshot.sessions[0], { title: '主聊天', botHomeChat: true, botName: 'Fixture Bot', sleepingBot: true });
+Object.assign(snapshot.sessions[1], { title: 'Home', botHomeChat: false, botName: 'Fixture Bot', pausedBot: true });
 Object.assign(snapshot.sessions[2], { branch: 'refs/heads/feature/deck' });
+Object.assign(snapshot.sessions[2], { createdAt: 100, lastMessageAt: 300 });
+Object.assign(snapshot.sessions[3], { createdAt: 300, lastMessageAt: 100, sleepingWorker: true });
 let avatarFile = 'fixture.png';
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 (async () => {
@@ -48,6 +50,16 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.route('**/bot-layout.local.json', async route => { await layoutReady; await route.continue(); });
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator('[data-id="unread"]').waitFor();
+    const settings = page.getByRole('button', { name: 'Settings' });
+    assert.equal(await page.locator('#settings-options').isVisible(), false);
+    assert.equal(await page.locator('#search').isVisible(), true);
+    await settings.click();
+    assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+    await page.locator('#layout').focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+    assert.equal(await settings.evaluate(node => node === document.activeElement), true);
+    await settings.click();
     await page.locator('[data-id="parent"][aria-current="true"]').waitFor();
     assert.equal(await page.locator('[data-id="parent"] .session-name').evaluate(node => {
       const style = getComputedStyle(node);
@@ -59,22 +71,29 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('#show-names').uncheck();
     assert.deepEqual(await page.locator('[data-id="owner"]').evaluate(node => {
       const style = getComputedStyle(node, '::after');
-      return [style.width, style.height, style.borderRadius, style.translate];
-    }), ['5px', '5px', '50%', '-50% -50%']);
+      return [style.width, style.height, style.top, style.left, style.translate, style.clipPath, style.backgroundColor];
+    }), ['9px', '8px', '-2px', '16px', '-50%', 'polygon(0px 0px, 100% 0px, 50% 100%)', 'rgb(233, 149, 152)']);
     await page.locator('#show-names').check();
     await page.evaluate(() => { window.currentSession = null; });
     await page.locator('[aria-current="true"]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#inventory-count').textContent(), '5 / 5 sessions');
     assert.deepEqual(await page.locator('#filters input, #filters select').evaluateAll(nodes => nodes.map(node => node.id)),
-      ['search', 'state', 'completed', 'show-names', 'show-connections']);
+      ['search', 'state', 'completed', 'layout', 'sort', 'show-names', 'show-connections',
+        'hide-sleeping-bots', 'hide-paused-bots', 'hide-sleeping-workers']);
+    assert.equal(await page.getByRole('combobox', { name: 'Completed in' }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Show names', exact: true }).isChecked(), true);
     assert.equal(await page.locator('#inventory-details').getAttribute('open'), null);
     assert.equal(await page.locator('#inventory-facts').isVisible(), false);
-    assert.equal(await page.locator('#inventory-notes-count').textContent(), '1 note');
     const detailsToggle = page.locator('#inventory-details summary');
+    assert.equal(await detailsToggle.textContent(), 'Details');
+    const footer = page.locator('#inventory');
+    const footerPosition = await footer.boundingBox();
+    assert.equal(footerPosition.y + footerPosition.height, 965);
     const collapsedPosition = await detailsToggle.boundingBox();
     await detailsToggle.click();
     assert.deepEqual(await detailsToggle.boundingBox(), collapsedPosition);
+    const expanded = await page.locator('.inventory-detail-body').boundingBox();
+    assert.ok(expanded.y + expanded.height < footerPosition.y);
     assert.equal(await page.locator('#inventory-facts').isVisible(), true);
     assert.equal(await page.locator('#inventory-notes').textContent(), '1 saved tab skipped — workspace unavailable.');
     await page.locator('#search').fill('unread');
@@ -88,6 +107,18 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal(await page.locator('[data-id="parent"] .session-name').evaluate(node => getComputedStyle(node).fontWeight), '700');
     assert.equal(await page.locator('[data-id="owner"] .session-name').textContent(), 'Home');
     assert.equal(await page.locator('[data-id="owner"] .session-name').evaluate(node => getComputedStyle(node).fontWeight), '400');
+    const sessionOrder = () => page.locator('#deck .light-button').evaluateAll(nodes => nodes.map(node => node.dataset.id));
+    assert.equal(await page.locator('#sort').inputValue(), 'default');
+    assert.deepEqual(await sessionOrder(), ['unread', 'read', 'unknown']);
+    await page.locator('#sort').selectOption('created');
+    assert.deepEqual(await sessionOrder(), ['read', 'unread', 'unknown']);
+    await page.locator('#sort').selectOption('message');
+    assert.deepEqual(await sessionOrder(), ['unread', 'read', 'unknown']);
+    await page.locator('#sort').selectOption('name');
+    assert.deepEqual(await sessionOrder(), ['read', 'unknown', 'unread']);
+    assert.deepEqual(await page.locator('#bot-deck .light-button').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['parent', 'owner']);
+    await page.locator('#sort').selectOption('default');
+    assert.deepEqual(await sessionOrder(), ['unread', 'read', 'unknown']);
     assert.equal(await page.locator('#bot-deck img').count(), 0);
     releaseLayout();
     await page.waitForFunction(() => [...document.querySelectorAll('#bot-deck img')].length === 2 &&
@@ -106,19 +137,53 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('[data-id="unread"]').hover();
     assert.equal(await page.locator('#tooltip').textContent(), '[feature/deck] unread\nDone / Unread\nClick to activate this tab');
     assert.deepEqual(await counts(), { paths: 2, active: 1, nodes: 2 });
+    await page.evaluate(() => {
+      window.fixture.relations.push({ from: 'parent', to: 'unknown', kind: 'parent' });
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.deepEqual(await page.locator('.sibling-node').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['unknown']);
+    const siblingLink = page.locator('#links .sibling-link');
+    assert.equal(await siblingLink.count(), 1);
+    assert.deepEqual(await siblingLink.evaluate(path => {
+      const style = getComputedStyle(path);
+      return [style.strokeDasharray, style.animationName, style.strokeOpacity];
+    }), ['none', 'none', '0.4']);
+    assert.equal(await page.locator('#links .link-flow').count(), 1);
+    assert.deepEqual(await counts(), { paths: 3, active: 1, nodes: 2 });
     await page.mouse.move(510, 950);
-    await page.locator('#show-connections').focus();
+    await page.locator('#hide-sleeping-workers').focus();
     await page.keyboard.press('Tab'); // Real keyboard focus enters parent Bot.
     assert.equal(await page.locator('[data-id="parent"]').evaluate(node => node.matches(':focus-visible')), true);
     assert.equal(await page.locator('#tooltip').textContent(), '[Fixture Bot] 主聊天\nDone / Read\nClick to activate this tab');
-    assert.deepEqual(await counts(), { paths: 2, active: 1, nodes: 2 });
+    assert.deepEqual(await counts(), { paths: 3, active: 2, nodes: 3 });
+    assert.equal(await page.locator('.sibling-node, #links .sibling-link').count(), 0);
     await page.keyboard.press('Tab'); // Owner fallback is visually/semantically distinct.
     assert.equal(await page.locator('#tooltip').textContent(), '[Fixture Bot] Home\nDone / Unread state unknown\nClick to activate this tab');
     await page.locator('#show-connections').uncheck();
     assert.deepEqual(await counts(), { paths: 0, active: 0, nodes: 0 });
     await page.reload(); await page.locator('[data-id="unread"]').waitFor();
     assert.equal(await page.locator('#show-connections').isChecked(), false);
+    assert.equal(await page.locator('#settings-options').isVisible(), false);
+    await settings.click();
     await page.locator('#show-connections').check();
+    const botFilters = page.getByRole('group', { name: 'Bot filters' });
+    for (const [label, affected] of [
+      ['Hide sleeping bots', 'parent'], ['Hide paused bots', 'owner'], ['Hide sleeping workers', 'read'],
+    ]) {
+      const control = botFilters.getByRole('checkbox', { name: label });
+      assert.equal(await control.isChecked(), false);
+      await control.check();
+      assert.equal(await page.locator(`[data-id="${affected}"]`).count(), 0);
+    }
+    assert.equal(await page.locator('#inventory-count').textContent(), '2 / 5 sessions');
+    await page.reload();
+    await page.locator('[data-id="unread"]').waitFor();
+    assert.equal(await page.locator('#inventory-count').textContent(), '2 / 5 sessions');
+    await settings.click();
+    for (const control of await botFilters.getByRole('checkbox').all()) {
+      assert.equal(await control.isChecked(), true);
+      await control.uncheck();
+    }
     const visual = id => page.locator(`[data-id="${id}"] .lamp`).evaluate(node => ({ animation: getComputedStyle(node).animationName, opacity: getComputedStyle(node).opacity }));
     assert.equal((await visual('unread')).animation, 'breathe-unread');
     assert.deepEqual(await visual('read'), { animation: 'none', opacity: '0.75' });
@@ -126,20 +191,95 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('[data-id="unread"]').click();
     await page.waitForFunction(() => document.querySelector('#feedback').textContent.includes('failed'));
     assert.equal(await page.locator('[data-id="unread"]').getAttribute('data-unread'), 'true');
+    // Drive the real button handler: a second row supersedes the old request,
+    // duplicate pending clicks do not resend, and stale replies cannot repaint it.
+    await page.evaluate(() => {
+      const request = window.orca.plugin.request;
+      window.opens = [];
+      window.orca.plugin.request = (name, input, options) => name !== 'deck.open' ? request(name, input, options) :
+        new Promise(resolve => { window.opens.push({ id: input.id, options, resolve }); });
+    });
+    await page.locator('[data-id="unread"]').click();
+    await page.locator('[data-id="unread"]').click();
+    assert.equal(await page.evaluate(() => window.opens.length), 1);
+    await page.locator('[data-id="read"]').click();
+    assert.deepEqual(await page.evaluate(() => window.opens.map(o => [o.id, o.options.signal.aborted])), [['unread', true], ['read', false]]);
+    await page.evaluate(() => window.opens[1].resolve({ ok: true, exact: true, message: 'New target confirmed' }));
+    await page.waitForFunction(() => document.querySelector('#feedback').textContent === 'New target confirmed');
+    await page.evaluate(() => window.opens[0].resolve({ ok: false, exact: false, message: 'Stale old failure' }));
+    assert.equal(await page.locator('#feedback').textContent(), 'New target confirmed');
+    assert.equal(await page.locator('[aria-busy="true"]').count(), 0);
     await page.evaluate(() => window.fixtureUpdate('unread', false));
     assert.deepEqual(await visual('unread'), { animation: 'none', opacity: '0.75' });
     await page.evaluate(() => window.fixtureUpdate('unread', true));
     assert.equal((await visual('unread')).animation, 'breathe-unread');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal((await visual('unread')).animation, 'none');
-    for (const width of [320, 375, 414, 768]) {
-      await page.setViewportSize({ width, height: 740 });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await page.locator('#inventory-details').evaluate(node => { node.open = true; });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await page.locator('#inventory-details').evaluate(node => { node.open = false; });
+    await page.evaluate(() => {
+      window.fixture.sessions = window.fixture.sessions.map(r => r.botHome ? r : { ...r, title: `${r.title} — A lengthy session title to exercise narrow grid columns` });
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    await page.setViewportSize({ width: 390, height: 740 });
+    assert.equal(await page.locator('#layout').inputValue(), 'flow');
+    assert.equal(await page.locator('#deck').evaluate(node => getComputedStyle(node).display), 'flex');
+    const [first, second, third] = await page.locator('#deck .light-button').evaluateAll(nodes => nodes.map(node => {
+      const { x, y, width } = node.getBoundingClientRect();
+      return { x, y, width };
+    }));
+    assert.equal(first.y, second.y);
+    assert.equal(first.width, second.width);
+    assert.ok(second.x > first.x && third.y > first.y);
+    assert.equal(await page.locator('#deck .session-name').first().evaluate(node => node.scrollWidth > node.clientWidth), true);
+    await page.evaluate(() => {
+      window.fixture.sessions = window.fixture.sessions.map(r => r.id === 'unknown' ? { ...r, title: 'Short' } : r);
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.ok((await page.locator('[data-id="unknown"]').boundingBox()).width < first.width);
+    await page.locator('#layout').selectOption('grid');
+    await page.locator('#sort').selectOption('created');
+    assert.equal(await page.locator('#deck').evaluate(node => getComputedStyle(node).display), 'grid');
+    assert.equal((await page.locator('[data-id="unknown"]').boundingBox()).width,
+      (await page.locator('[data-id="unread"]').boundingBox()).width);
+    await page.reload();
+    await page.locator('[data-id="unread"]').waitFor();
+    await settings.click();
+    assert.equal(await page.locator('#sort').inputValue(), 'created');
+    await page.locator('#sort').selectOption('default');
+    assert.equal(await page.locator('#layout').inputValue(), 'grid');
+    await page.setViewportSize({ width: 265, height: 740 });
+    const doubleColumn = await page.locator('#deck .light-button').evaluateAll(nodes => nodes.slice(0, 3).map(node => node.getBoundingClientRect().y));
+    assert.equal(doubleColumn[1], doubleColumn[0]);
+    assert.ok(doubleColumn[2] > doubleColumn[0]);
+    await page.setViewportSize({ width: 245, height: 740 });
+    const singleColumn = await page.locator('#deck .light-button').evaluateAll(nodes => nodes.slice(0, 2).map(node => node.getBoundingClientRect().y));
+    assert.ok(singleColumn[1] > singleColumn[0]);
+    await page.locator('#show-names').uncheck();
+    assert.equal(await page.locator('#deck').evaluate(node => getComputedStyle(node).display), 'flex');
+    await page.locator('#show-names').check();
+    for (const layout of ['grid', 'flow']) {
+      await page.locator('#layout').selectOption(layout);
+      for (const width of [265, 320, 375, 414, 768]) {
+        await page.setViewportSize({ width, height: 740 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.locator('#inventory-details').evaluate(node => { node.open = true; });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.locator('#inventory-details').evaluate(node => { node.open = false; });
+      }
     }
     await page.setViewportSize({ width: 515, height: 965 });
+    await page.evaluate(() => {
+      const initial = window.fixture.sessions.find(row => row.id === 'unread');
+      window.fixture.sessions.push(...Array.from({length: 100}, (_, i) => ({...initial, id: `extra-${i}`, title: `Long session ${i} — enough text to occupy a column`})));
+      window.callbacks.forEach(fn => fn(window.fixture));
+      document.querySelector('#session-scroll').scrollTop = 1000;
+    });
+    assert.ok(await page.locator('#session-scroll').evaluate(node => node.scrollTop > 0));
+    const scrolledFooter = await footer.boundingBox();
+    assert.equal(scrolledFooter.y + scrolledFooter.height, 965);
+    await detailsToggle.click();
+    assert.deepEqual(await footer.boundingBox(), scrolledFooter);
+    assert.ok((await page.locator('.inventory-detail-body').boundingBox()).y < scrolledFooter.y);
+    await detailsToggle.click();
     if (process.env.DECK_TEST_SCREENSHOT) {
       await page.screenshot({ path: process.env.DECK_TEST_SCREENSHOT });
       await page.locator('#inventory-details').evaluate(node => { node.open = true; });
@@ -155,6 +295,6 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('#refresh').click();
     await page.waitForFunction(() => document.querySelector('#refresh-status').textContent === 'Refresh failed');
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'read-to-new-unread', 'narrow-layout'], errors: 0 }));
+    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

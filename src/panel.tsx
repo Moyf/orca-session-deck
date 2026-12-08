@@ -144,7 +144,7 @@ export default function Panel() {
           onChange={(value) => set(filter, value)}
         />
         <Select
-          label="Completed window"
+          label="Completed in"
           value={read(completed)}
           options={windows}
           onChange={(value) => set(completed, value)}
