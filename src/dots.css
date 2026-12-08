@@ -39,8 +39,11 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
 .light-button { --light: #acacac; min-width: 32px; max-width: 100%; height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; }
 .hide-names .light-button { width: 32px; justify-content: center; padding: 0; }
 .hide-names .session-name { display: none; }
-.session-name { max-width: 11rem; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-name { max-width: 11rem; padding-bottom: 2px; border-bottom: 1px solid transparent; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-home-chat .session-name { font-weight: 700; }
+.light-button[aria-current="true"] .session-name { border-bottom-color: currentColor; }
+.hide-names .light-button[aria-current="true"] { position: relative; }
+.hide-names .light-button[aria-current="true"]::after { content: ""; position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 5px; height: 5px; border-radius: 50%; background: var(--orca-foreground, CanvasText); box-shadow: 0 0 0 1px var(--orca-background, Canvas); pointer-events: none; }
 .light-button[data-state="working"] { --light: #eab308; }
 .light-button[data-state="waiting"] { --light: #f97316; }
 .light-button[data-state="done"] { --light: #86efac; }

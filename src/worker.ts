@@ -166,6 +166,18 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   orca.panels.handle("deck.get", ({ refresh: force }) =>
     serial(() => (force || !snapshot.checkedAt ? refresh() : Promise.resolve(snapshot))),
   );
+  orca.panels.handle("deck.active", async () => {
+    if (!runtime || snapshot.error || disposed) return { id: null };
+    try {
+      const before = await orca.host.call("workspace.readContext");
+      if (!before?.workspaceId) return { id: null };
+      const id = await runtime.activeSession(before.workspaceId, snapshot.sessions);
+      const after = await orca.host.call("workspace.readContext");
+      return { id: !disposed && before.workspaceId === after?.workspaceId ? id : null };
+    } catch {
+      return { id: null };
+    }
+  });
   orca.panels.handle("deck.open", async ({ id }, { signal }): Promise<Navigation> => {
     if (openInFlight.has(id))
       return {

@@ -1,7 +1,7 @@
 const { readMetadata, getDefaultUserDataPath, sendRequest } = require('../vendor/orca-local-rpc.cjs');
 
 const bare = value => String(value || '').replace(/^orca_session_id:/, '');
-const selector = id => id.startsWith('folder:') ? id : `id:${id}`;
+const selector = id => /^(folder|identity|id):/.test(id) ? id : `id:${id}`;
 const key = (workspace, pane) => JSON.stringify([workspace, pane]);
 const currentId = pane => /^structured-agent-session-(?!bot-group-member-)([^:]+):[^:]+$/.exec(pane || '')?.[1];
 function statusOf(agent) {
@@ -122,8 +122,8 @@ function createLocalRuntime(connect) {
   async function connection() {
     if (connect) return connect();
     const metadata = readMetadata(getDefaultUserDataPath());
-    const read = async (method, params) => {
-      const reply = await sendRequest(metadata, method, params, 15000);
+    const read = async (method, params, timeout = 15000) => {
+      const reply = await sendRequest(metadata, method, params, timeout);
       if (readMetadata(getDefaultUserDataPath()).runtimeId !== metadata.runtimeId ||
           (reply._meta?.runtimeId && reply._meta.runtimeId !== metadata.runtimeId)) throw new Error('runtime_changed');
       if (!reply.ok) throw Object.assign(new Error(reply.error.code), { code: reply.error.code });
@@ -132,6 +132,21 @@ function createLocalRuntime(connect) {
     return { metadata, read };
   }
   return {
+    async activeSession(workspaceId, sessions) {
+      if (!workspaceId) return null;
+      const { metadata, read } = await connection();
+      const snapshot = await read('session.tabs.list', { worktree: selector(workspaceId) }, 3000);
+      if (!snapshot.activeTabId) return null;
+      const tabs = snapshot.tabs.filter(tab => tab.id === snapshot.activeTabId);
+      if (tabs.length !== 1) return null;
+      const [tab] = tabs;
+      const matches = sessions.filter(row => {
+        if (row.hostId !== 'local' || row.runtimeId !== metadata.runtimeId || row.workspaceId !== snapshot.worktree || row.status === 'offline') return false;
+        if (tab.type === 'agent-session') return !!tab.sessionId && row.sessionId === tab.sessionId && row.tabId === tab.id;
+        return tab.type === 'terminal' && !!row.terminalId && !!tab.parentTabId && !!tab.leafId && row.paneKey === `${tab.parentTabId}:${tab.leafId}`;
+      });
+      return matches.length === 1 ? matches[0].id : null;
+    },
     async inventory() {
       const { metadata, read } = await connection();
       const [inventory, tabs, contexts, marks, roster] = await Promise.all([

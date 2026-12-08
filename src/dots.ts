@@ -1,6 +1,6 @@
 import { visibleSessions } from "./model";
 import type { Relation, Session, Snapshot } from "./protocol";
-import { botAvatar, labelBotSession, readBotLayout, splitLights, type BotLayout } from "./bot-layout";
+import { botAvatar, labelBotSession, readBotLayout, resolveLinks, splitLights, type BotLayout } from "./bot-layout";
 import { curve, incident, lightTitle, readControls } from "./light-visuals";
 import { inventoryView } from "./inventory-view";
 
@@ -37,6 +37,9 @@ type Light = { button: HTMLButtonElement; label: HTMLSpanElement; lamp: HTMLSpan
 const lights = new Map<string, Light>();
 let links: Relation[] = [];
 let activeNode: string | null = null;
+let currentSessionId: string | null = null;
+let currentRequestPending = false;
+let panelClosed = false;
 let botLayout: readonly BotLayout[] = [];
 
 function drawLinks() {
@@ -107,6 +110,30 @@ function hideTooltip() {
   if (activeNode) { activeNode = null; drawLinks(); }
 }
 
+function markCurrent(light: Light) {
+  if (light.row.id === currentSessionId && light.row.status !== "offline") {
+    light.button.setAttribute("aria-current", "true");
+  } else {
+    light.button.removeAttribute("aria-current");
+  }
+}
+
+async function readCurrentSession() {
+  if (panelClosed || document.hidden || currentRequestPending) return;
+  currentRequestPending = true;
+  let id: string | null = null;
+  try {
+    ({ id } = await orca.plugin.request("deck.active", {}, { timeoutMs: 5000 }));
+  } catch { /* No verified current session. */ }
+  finally { currentRequestPending = false; }
+  if (panelClosed || id === currentSessionId) return;
+  const previous = currentSessionId && lights.get(currentSessionId);
+  currentSessionId = id;
+  if (previous) markCurrent(previous);
+  const current = id && lights.get(id);
+  if (current) markCurrent(current);
+}
+
 async function open(light: Light) {
   const { row } = light;
   if (pendingId || row.status === "offline") return;
@@ -127,6 +154,7 @@ async function open(light: Light) {
     light.button.removeAttribute("aria-busy");
     if (light.button.isConnected && (light.button.matches(":hover") || light.button.matches(":focus-visible"))) showTooltip(light);
     feedback.hidden = false;
+    void readCurrentSession();
     feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 6000);
   }
 }
@@ -204,6 +232,7 @@ function render() {
       light.lamp.append(avatar);
     }
     light.row = row;
+    markCurrent(light);
     light.label.textContent = lightTitle(row);
     light.button.classList.toggle("bot-home-chat", isBot && row.botHomeChat === true && !!row.botName);
     light.button.dataset.state = row.status;
@@ -213,7 +242,7 @@ function render() {
     if (row.status === "offline") light.button.setAttribute("aria-disabled", "true");
     else light.button.removeAttribute("aria-disabled");
   }
-  links = (snapshot.relations || group.links.map(link => ({ ...link, kind: "parent" as const, label: "Verified creating session" })))
+  links = resolveLinks(snapshot.sessions, botLayout, snapshot.relations)
     .filter(link => ids.has(link.from) && ids.has(link.to));
   drawLinks();
   if (activeTooltip) showTooltip(activeTooltip);
@@ -245,6 +274,7 @@ function apply(value: Snapshot) {
   snapshot = value;
   noticeError = "";
   render();
+  void readCurrentSession();
 }
 async function readDeck(force: boolean) {
   const requestedAt = revision;
@@ -298,7 +328,14 @@ resize.observe(botDeck);
 window.addEventListener("scroll", hideTooltip, { passive: true });
 window.addEventListener("keydown", event => { if (event.key === "Escape") hideTooltip(); });
 const subscription = orca.plugin.on("deck.changed", apply);
+// Workspace events do not cover switches between tabs in the same workspace.
+// Read only selection metadata while this panel is visible, not the full inventory.
+const currentTimer = setInterval(() => { void readCurrentSession(); }, 1500);
+document.addEventListener("visibilitychange", readCurrentSession);
 window.addEventListener("pagehide", () => {
+  panelClosed = true;
+  clearInterval(currentTimer);
+  document.removeEventListener("visibilitychange", readCurrentSession);
   subscription.dispose();
   resize.disconnect();
   clearTimeout(feedbackTimer);

@@ -38,6 +38,7 @@ export type Navigation = { ok: boolean; exact: boolean; message: string };
 declare module "orca" {
   interface PluginRequests {
     "deck.get": { input: { refresh?: boolean }; output: Snapshot };
+    "deck.active": { input: Record<string, never>; output: { id: string | null } };
     "deck.open": { input: { id: string }; output: Navigation };
   }
   interface PluginPanelEvents {

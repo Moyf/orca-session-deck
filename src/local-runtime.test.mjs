@@ -7,6 +7,25 @@ const workspace = { worktreeId: 'folder:demo', displayName: 'Fixture', hostId: '
   agents: [{ paneKey: pane, state: 'done', stateStartedAt: 100, agentType: 'codex' }] };
 const tabs = { snapshots: [{ worktree: workspace.worktreeId, activeTabId: 'other', tabs: [{ type: 'agent-session', sessionId: 'current', id: 'target', customTitle: '🧩 指示灯插件开发', title: 'Fallback' }] }] };
 
+test('current session follows exact chat tab and terminal pane identities, and clears on other tabs', async () => {
+  const chat = { id: 'chat', hostId: 'local', runtimeId: 'runtime', workspaceId: workspace.worktreeId, tabId: 'target', sessionId: 'current' };
+  const terminal = { ...chat, id: 'terminal', terminalId: 'term_test', paneKey: 'terminal-tab:leaf', tabId: null, sessionId: null };
+  const snapshot = { ...tabs.snapshots[0], activeTabId: 'target', tabs: [...tabs.snapshots[0].tabs,
+    { id: 'terminal-surface', type: 'terminal', parentTabId: 'terminal-tab', leafId: 'leaf' }, { id: 'file', type: 'file' }] };
+  const runtime = createLocalRuntime(async () => ({ metadata: { runtimeId: 'runtime' }, read: async (method, params) => {
+    assert.equal(method, 'session.tabs.list');
+    assert.deepEqual(params, { worktree: 'identity:fixture' });
+    return snapshot;
+  } }));
+  assert.equal(await runtime.activeSession('identity:fixture', [chat, terminal]), 'chat');
+  assert.equal(await runtime.activeSession('identity:fixture', [chat, { ...chat, id: 'ambiguous' }]), null);
+  assert.equal(await runtime.activeSession('identity:fixture', [{ ...chat, runtimeId: 'stale' }]), null);
+  snapshot.activeTabId = 'terminal-surface';
+  assert.equal(await runtime.activeSession('identity:fixture', [chat, terminal]), 'terminal');
+  snapshot.activeTabId = 'file';
+  assert.equal(await runtime.activeSession('identity:fixture', [chat, terminal]), null);
+});
+
 test('canonical Home identification uses verified root/current metadata, never a Home title', () => {
   const row = { ...projectInventory({ worktrees: [workspace] }, tabs).sessions[0], botHome: true, botName: '测试 Bot', title: '主聊天' };
   const bot = { id: 'bot', hostId: 'local', folderWorkspaceId: 'demo', name: row.botName };

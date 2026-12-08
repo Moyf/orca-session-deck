@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.2] — 2026-12-08
+
+- Underlined the currently selected session's name and added a centered dot when names are hidden.
+- Restored previously verified Bot links when Orca omits live parent metadata and both session identities still match.
+
 ## [0.1.1] — 2026-12-08
 
 - Removed completed counts from the status bar and added a default-on visibility setting under the plugin's settings.

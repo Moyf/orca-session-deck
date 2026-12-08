@@ -1,4 +1,4 @@
-import type { Session } from "./protocol";
+import type { Relation, Session } from "./protocol";
 
 export type BotLayout = {
   /** An exact Bot home workspace ID as exposed by the plugin host. */
@@ -56,7 +56,7 @@ export function splitLights(rows: Session[], layout: readonly BotLayout[]) {
   const botIds = new Set(bots.map((row) => row.id));
   const sessions = rows.filter((row) => !botIds.has(row.id));
   const links = sessions.flatMap((row) => {
-    if (!row.sessionId) return [];
+    if (!row.sessionId || sessions.filter(candidate => candidate.workspaceId === row.workspaceId && candidate.sessionId === row.sessionId).length !== 1) return [];
     const owners = layout.filter((bot) => bot.children.some((child) =>
       child.workspaceId === row.workspaceId && child.sessionId === row.sessionId));
     // Workspace identity identifies a Bot, not which of its chats launched the child.
@@ -67,4 +67,18 @@ export function splitLights(rows: Session[], layout: readonly BotLayout[]) {
     return parents.length === 1 ? [{ from: parents[0].id, to: row.id }] : [];
   });
   return { bots, sessions, links };
+}
+
+export function resolveLinks(rows: Session[], layout: readonly BotLayout[], live: readonly Relation[] = []): Relation[] {
+  const liveChildren = new Set(live.map(link => link.to));
+  const rowsById = new Map(rows.map(row => [row.id, row]));
+  const cached = splitLights(rows, layout).links.flatMap(link => {
+    const child = rowsById.get(link.to);
+    const parent = rowsById.get(link.from);
+    // A current parent hint can be unresolved (e.g. its pane no longer exists).
+    // Do not replace it with an older relationship, even if no live edge drew.
+    if (liveChildren.has(link.to) || child?.parentPaneKey || child?.hostId !== "local" || parent?.hostId !== "local") return [];
+    return [{ ...link, kind: "parent" as const, label: "Previously verified creating session" }];
+  });
+  return [...live, ...cached];
 }

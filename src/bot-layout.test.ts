@@ -1,10 +1,23 @@
 import { assert, test } from "orca/testing";
-import { botAvatar, labelBotSession, splitLights } from "./bot-layout";
-import type { Session } from "./protocol";
+import { botAvatar, labelBotSession, resolveLinks, splitLights } from "./bot-layout";
+import type { Relation, Session } from "./protocol";
 
 const row = (id: string, workspaceId: string, sessionId: string): Session => ({
   id, workspaceId, sessionId, terminalId: null, hostId: "local", title: id,
   workspace: workspaceId, source: "orca", provider: "test", stateChangedAt: 0, status: "done",
+});
+
+test("restores saved exact links when live lineage drops out and prefers current evidence", () => {
+  const parent = row("a", "bot", "chat-a");
+  const child = row("c", "child", "chat-c");
+  const mapping = { homeWorkspaceId: "bot", parentSessionId: "chat-a", children: [{ workspaceId: "child", sessionId: "chat-c" }] };
+  const live: Relation = { from: "other", to: "c", kind: "parent", label: "Live" };
+  assert.deepEqual(resolveLinks([parent, child], [mapping], []).map(link => [link.from, link.to]), [["a", "c"]]);
+  assert.deepEqual(resolveLinks([parent, child], [mapping], [live]), [live]);
+  assert.deepEqual(resolveLinks([parent, { ...child, parentPaneKey: "missing-pane" }], [mapping]), []);
+  assert.deepEqual(resolveLinks([parent, child], [mapping, mapping]), []);
+  assert.deepEqual(resolveLinks([parent, child, { ...child, id: "duplicate" }], [mapping]), []);
+  assert.deepEqual(resolveLinks([child], [mapping]), []);
 });
 
 test("Bot labels preserve exact Unicode titles and keep unmatched/ambiguous fallbacks distinct", () => {

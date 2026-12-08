@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "session-deck",
   "name": "Session Deck",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "See live Bot and agent session lights, follow verified connections, and jump to the exact tab from Orca's sidebar. Windows desktop.",
   "repository": "https://github.com/Moyf/orca-session-deck",
   "cover": {

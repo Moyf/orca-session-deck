@@ -24,7 +24,7 @@ let avatarFile = 'fixture.png';
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 (async () => {
   const bundle = await esbuild.build({ entryPoints: [join(root, 'dots.ts')], bundle: true, write: false, format: 'esm', platform: 'browser' });
-  const init = `window.fixture=${JSON.stringify(snapshot)};window.callbacks=[];window.orca={plugin:{request:async(name)=>name==='deck.open'?{ok:false,exact:false,message:'Fixture failed activation'}:window.fixture,on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
+  const init = `window.fixture=${JSON.stringify(snapshot)};window.currentSession='parent';window.callbacks=[];window.orca={plugin:{request:async(name)=>name==='deck.active'?{id:window.currentSession}:name==='deck.open'?{ok:false,exact:false,message:'Fixture failed activation'}:window.fixture,on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
   const server = createServer((request, response) => {
     if (request.url === '/dots.ts') { response.setHeader('Content-Type', 'text/javascript'); response.end(bundle.outputFiles[0].text); }
     else if (request.url === '/dots.css') { response.setHeader('Content-Type', 'text/css'); response.end(readFileSync(join(root, 'dots.css'))); }
@@ -48,6 +48,22 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.route('**/bot-layout.local.json', async route => { await layoutReady; await route.continue(); });
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator('[data-id="unread"]').waitFor();
+    await page.locator('[data-id="parent"][aria-current="true"]').waitFor();
+    assert.equal(await page.locator('[data-id="parent"] .session-name').evaluate(node => {
+      const style = getComputedStyle(node);
+      return style.borderBottomWidth === '1px' && style.borderBottomColor === style.color;
+    }), true);
+    await page.evaluate(() => { window.currentSession = 'owner'; });
+    await page.locator('[data-id="owner"][aria-current="true"]').waitFor();
+    assert.equal(await page.locator('[aria-current="true"]').count(), 1);
+    await page.locator('#show-names').uncheck();
+    assert.deepEqual(await page.locator('[data-id="owner"]').evaluate(node => {
+      const style = getComputedStyle(node, '::after');
+      return [style.width, style.height, style.borderRadius, style.translate];
+    }), ['5px', '5px', '50%', '-50% -50%']);
+    await page.locator('#show-names').check();
+    await page.evaluate(() => { window.currentSession = null; });
+    await page.locator('[aria-current="true"]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#inventory-count').textContent(), '5 / 5 sessions');
     assert.deepEqual(await page.locator('#filters input, #filters select').evaluateAll(nodes => nodes.map(node => node.id)),
       ['search', 'state', 'completed', 'show-names', 'show-connections']);
