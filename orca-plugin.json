@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "session-deck",
   "name": "Session Deck",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See live Bot and agent session lights, follow verified connections, and jump to the exact tab from Orca's sidebar. Windows desktop.",
   "repository": "https://github.com/Moyf/orca-session-deck",
   "cover": {
@@ -22,6 +22,15 @@
         "id": "toggle-sidebar",
         "title": "Session Deck: Toggle right sidebar",
         "action": "sidebar.right.toggle"
+      }
+    ],
+    "settings": [
+      {
+        "key": "showStatusBar",
+        "title": "Show status bar item",
+        "description": "Show Session Deck’s working and waiting counts in Orca’s status bar.",
+        "type": "boolean",
+        "default": true
       }
     ],
     "statusBarItems": [
@@ -54,7 +63,8 @@
       "kind": "workspace:read"
     },
     { "kind": "agent:read" },
-    { "kind": "workspace:write" }
+    { "kind": "workspace:write" },
+    { "kind": "settings:own" }
   ],
   "license": "MIT"
 }

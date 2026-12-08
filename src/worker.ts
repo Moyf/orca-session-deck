@@ -29,15 +29,18 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   };
   const outcomes = new Map<string, { at: number; outcome?: string }>();
   const subscriptions: { dispose(): void }[] = [];
-  async function publish() {
-    if (disposed) return snapshot;
+  async function updateStatusBar() {
+    const visible = orca.grantedCapabilities.includes("settings:own")
+      ? (await orca.settings.get("showStatusBar").catch(() => undefined)) !== false
+      : true;
+    if (disposed) return;
     const c = counts(snapshot.sessions);
     try {
       await orca.host.call("statusBar.update", {
         id: "sessions",
         text: snapshot.error
           ? "Sessions offline"
-          : `Sessions ${c.working} working · ${c.waiting} waiting · ${c.done} done${c.error ? ` · ${c.error} error` : ""}`,
+          : `Sessions ${c.working} working · ${c.waiting} waiting${c.error ? ` · ${c.error} error` : ""}`,
         tone: snapshot.error
           ? "danger"
           : c.waiting
@@ -48,11 +51,15 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
                 ? "accent"
                 : "neutral",
         tooltip: "Session Deck — Orca state, not a review queue; toggle the right sidebar",
-        visible: true,
+        visible,
       });
     } catch {
       /* A headless host may have no status bar. */
     }
+  }
+  async function publish() {
+    if (disposed) return snapshot;
+    await updateStatusBar();
     if (!disposed) orca.panels.post("deck.changed", snapshot);
     return snapshot;
   }
@@ -270,6 +277,11 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   }
   for (const event of ["workspace.changed", "workspace.created", "workspace.removed"] as const) {
     subscriptions.push(orca.events.on(event, scheduleRefresh));
+  }
+  if (orca.grantedCapabilities.includes("settings:own")) {
+    subscriptions.push(orca.settings.onDidChange(({ key }) => {
+      if (key === "showStatusBar") void serial(updateStatusBar);
+    }));
   }
   // Repair missed events/closed tabs. This is not a UI clock timer.
   const interval = setInterval(scheduleRefresh, 30_000);

@@ -7,10 +7,12 @@ Live session lights in Orca's right sidebar, with a count in the status bar. Sta
 ## Load and use
 
 ```powershell
-orca plugin install Moyf/orca-session-deck@v0.1.0 --json
+orca plugin install Moyf/orca-session-deck --json
 ```
 
-On first load, Orca asks the owner to approve a trusted worker and the three capabilities below. Use the approval command from Orca only if you accept those grants. Once enabled, click the status item to toggle the right sidebar and choose **Session Deck**, or run `orca plugin open moyf.session-deck --panel session-deck --json`.
+On first load, Orca asks the owner to approve a trusted worker and the capabilities below. Once enabled, click the status item to toggle the right sidebar and choose **Session Deck**, or run `orca plugin open moyf.session-deck --panel session-deck --json`.
+
+The status bar shows working and waiting counts, plus errors when present. To hide it, turn off **Show status bar item** in Session Deck's plugin settings. The sidebar still works.
 
 - Each session gets a colored light, with its name shown by default. Yellow breathes while working; orange means waiting, green means done, red means failed. Completed unread lights breathe green at 1.2 seconds; read lights and labels stay steady at 75% opacity. Unknown unread state stays neutral (no guessed flashing or dimming). Hover or keyboard focus shows details.
 - Clicking a terminal light focuses that exact terminal. A chat light selects its exact stable tab and confirms the active workspace/tab afterward, including same-workspace navigation; Bot chats use the official Bot opener with canonical-root/current-pane checks. Missing, remote or ambiguous targets fail explicitly rather than reporting workspace activation as success. Only confirmed exact selection acknowledges that pane's displayed turn; failed activation never clears unread. Refresh/startup never navigate or submit agent input.
@@ -25,7 +27,8 @@ On first load, Orca asks the owner to approve a trusted worker and the three cap
 | `trusted-worker` | Reconcile session metadata, use the vendored authenticated local Orca transport for desktop parity, and update the status bar. Orca runs the separate Node process with the host user's machine access. |
 | `workspace:read` | Read workspace inventory, including metadata and status; follow focus and workspace changes. |
 | `agent:read` | Read the host's agent inventory and listen for agent status changes. |
-| `workspace:write` | Focus an exact terminal through the supported host API. Chat selection uses the existing trusted worker's local authenticated transport on explicit user action; no new manifest grant is requested. The status-item click uses the declarative right-sidebar toggle. |
+| `workspace:write` | Focus an exact terminal through the supported host API. Chat selection uses the trusted worker's local authenticated transport on explicit user action. The status-item click uses the declarative right-sidebar toggle. |
+| `settings:own` | Read the plugin's status bar visibility preference. |
 
 The official plugin host API alone omits native titles, per-session unread, exact native-tab activation and some sessions without provider IDs. The owner-requested parity path therefore reuses the original Deck's vendored local RPC transport within the already-approved trusted worker. It is Windows/local only, runtime-fenced, never weakens transport authorization, never sends conversation input, and does not read transcripts, inspect conversation bodies, force OS foreground or modify the original Deck. Live data stays in memory; only the optional Git-ignored Bot avatar/layout cache and local control preferences persist. Internal local RPCs are version-sensitive; failures are shown rather than silently falling back to a different chat. Read/unread is taken from an explicit verdict or host current-turn read/manual-unread marks; absent evidence is Unknown.
 

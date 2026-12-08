@@ -47,6 +47,26 @@ const events = [
   "workspace.removed",
 ];
 
+test("status bar omits completed sessions and honors the default-on visibility preference", async () => {
+  for (const setting of [undefined, false, true]) {
+    const host = mockHost({
+      capabilities: [...capabilities, "settings:own"],
+      settings: setting === undefined ? {} : { showStatusBar: setting },
+      results: { ...base, "agents.list": { agents: [chat, terminal, { ...chat, sessionId: "done", state: "done" }] } },
+    });
+    const worker = await mountWorker(main, { host, events });
+    try {
+      const snapshot = await worker.request("deck.get", {});
+      const status = host.callsOf("statusBar.update").at(-1) as { text?: string; visible?: boolean } | undefined;
+      assert.equal(status?.text, "Sessions 1 working · 1 waiting");
+      assert.equal(status?.visible, setting !== false);
+      assert.equal(snapshot.sessions.some(row => row.status === "done"), true);
+    } finally {
+      await worker.deactivate();
+    }
+  }
+});
+
 test("lists nonterminal and terminal rows; exact focus only for terminal", async () => {
   const host = mockHost({ capabilities, results: base });
   const worker = await mountWorker(main, { host, events });

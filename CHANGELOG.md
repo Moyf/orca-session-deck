@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.1] — 2026-12-08
+
+- Removed completed counts from the status bar and added a default-on visibility setting under the plugin's settings.
+
 ## [0.1.0] — 2026-12-08
 
 ### Fixed
