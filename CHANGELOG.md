@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Add an opt-in Bot activity filter using the existing Time range window and conservative verified activity.
+
+### Changed
+- Rename Completed in to Time range and retire the old inactive Bot workspace filter without migrating its preference.
+- Show the settings divider only while the settings are expanded.
+- Group sidebar controls under Display and Filters while keeping search visible when settings are closed. Rename the existing inactivity filters to describe their conservative workspace check; they are not Orca’s native Bot sidebar sleep filter.
+
 ## [0.1.3] — 2026-12-08
 
 ### Fixed

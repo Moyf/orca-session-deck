@@ -6,7 +6,7 @@ export function lightTitle(row: Session): string {
 
 export const DEFAULT_CONTROLS = {
   state: "all", completed: "60", layout: "flow", sort: "default", showNames: true, showConnections: true,
-  hideSleepingBots: false, hidePausedBots: false, hideSleepingWorkers: false,
+  hidePausedBots: false, hideSleepingWorkers: false, hideInactiveBots: false,
 };
 export function readControls(value: unknown): typeof DEFAULT_CONTROLS {
   const saved = value && typeof value === "object" ? value as Partial<typeof DEFAULT_CONTROLS> : {};
@@ -15,7 +15,7 @@ export function readControls(value: unknown): typeof DEFAULT_CONTROLS {
     layout: saved.layout === "grid" ? "grid" : "flow",
     sort: ["message", "created", "name"].includes(saved.sort || "") ? saved.sort! : "default",
     showNames: saved.showNames !== false, showConnections: saved.showConnections !== false,
-    hideSleepingBots: saved.hideSleepingBots === true,
+    hideInactiveBots: saved.hideInactiveBots === true,
     hidePausedBots: saved.hidePausedBots === true,
     hideSleepingWorkers: saved.hideSleepingWorkers === true,
   };

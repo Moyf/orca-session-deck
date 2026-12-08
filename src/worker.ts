@@ -40,7 +40,7 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
         id: "sessions",
         text: snapshot.error
           ? "Sessions offline"
-          : `Sessions ${c.working} working · ${c.waiting} waiting${c.error ? ` · ${c.error} error` : ""}`,
+          : `Sessions ${c.working} working${c.waiting ? ` · ${c.waiting} waiting` : ""}${c.error ? ` · ${c.error} error` : ""}`,
         tone: snapshot.error
           ? "danger"
           : c.waiting

@@ -23,6 +23,8 @@ export type Session = {
   runtimeId?: string;
   botHome?: boolean;
   botName?: string | null;
+  /** Verified Bot roster and chat identity. */
+  botId?: string;
   /** True only after canonical Bot home-root and current-pane verification. */
   botHomeChat?: boolean;
   unread?: boolean | null;

@@ -53,11 +53,15 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     const settings = page.getByRole('button', { name: 'Settings' });
     assert.equal(await page.locator('#settings-options').isVisible(), false);
     assert.equal(await page.locator('#search').isVisible(), true);
+    const border = () => page.locator('#settings-options').evaluate(node => getComputedStyle(node).borderBottomWidth);
+    assert.equal(await border(), '0px');
     await settings.click();
+    assert.equal(await border(), '1px');
     assert.equal(await settings.getAttribute('aria-expanded'), 'true');
     await page.locator('#layout').focus();
     await page.keyboard.press('Escape');
     assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+    assert.equal(await border(), '0px');
     assert.equal(await settings.evaluate(node => node === document.activeElement), true);
     await settings.click();
     await page.locator('[data-id="parent"][aria-current="true"]').waitFor();
@@ -72,15 +76,22 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.deepEqual(await page.locator('[data-id="owner"]').evaluate(node => {
       const style = getComputedStyle(node, '::after');
       return [style.width, style.height, style.top, style.left, style.translate, style.clipPath, style.backgroundColor];
-    }), ['9px', '8px', '-2px', '16px', '-50%', 'polygon(0px 0px, 100% 0px, 50% 100%)', 'rgb(233, 149, 152)']);
+    }), ['7px', '6px', '-2px', '16px', '-50%', 'polygon(0px 0px, 100% 0px, 50% 100%)', 'rgb(230, 121, 125)']);
     await page.locator('#show-names').check();
     await page.evaluate(() => { window.currentSession = null; });
     await page.locator('[aria-current="true"]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#inventory-count').textContent(), '5 / 5 sessions');
     assert.deepEqual(await page.locator('#filters input, #filters select').evaluateAll(nodes => nodes.map(node => node.id)),
-      ['search', 'state', 'completed', 'layout', 'sort', 'show-names', 'show-connections',
-        'hide-sleeping-bots', 'hide-paused-bots', 'hide-sleeping-workers']);
-    assert.equal(await page.getByRole('combobox', { name: 'Completed in' }).count(), 1);
+      ['layout', 'sort', 'show-names', 'show-connections', 'state', 'completed',
+        'hide-inactive-bots', 'hide-paused-bots', 'hide-sleeping-workers', 'search']);
+    const settingsBox = await page.locator('#settings-options').boundingBox();
+    const searchBox = await page.locator('#search').boundingBox();
+    assert.ok(settingsBox.y + settingsBox.height <= searchBox.y);
+    assert.equal(await page.locator('#filters').evaluate(node => getComputedStyle(node).borderBottomWidth), '0px');
+    assert.equal(await page.locator('#hide-inactive-bots').isChecked(), false);
+    await page.locator('#hide-inactive-bots').check();
+    await page.locator('#hide-inactive-bots').uncheck();
+    assert.equal(await page.getByRole('combobox', { name: 'Time range' }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Show names', exact: true }).isChecked(), true);
     assert.equal(await page.locator('#inventory-details').getAttribute('open'), null);
     assert.equal(await page.locator('#inventory-facts').isVisible(), false);
@@ -151,7 +162,7 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal(await page.locator('#links .link-flow').count(), 1);
     assert.deepEqual(await counts(), { paths: 3, active: 1, nodes: 2 });
     await page.mouse.move(510, 950);
-    await page.locator('#hide-sleeping-workers').focus();
+    await page.locator('#search').focus();
     await page.keyboard.press('Tab'); // Real keyboard focus enters parent Bot.
     assert.equal(await page.locator('[data-id="parent"]').evaluate(node => node.matches(':focus-visible')), true);
     assert.equal(await page.locator('#tooltip').textContent(), '[Fixture Bot] 主聊天\nDone / Read\nClick to activate this tab');
@@ -166,24 +177,44 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal(await page.locator('#settings-options').isVisible(), false);
     await settings.click();
     await page.locator('#show-connections').check();
-    const botFilters = page.getByRole('group', { name: 'Bot filters' });
+    const botFilters = page.getByRole('group', { name: 'Filters' });
+    assert.deepEqual(await page.locator('#settings-options fieldset legend').allTextContents(), ['Display', 'Filters']);
     for (const [label, affected] of [
-      ['Hide sleeping bots', 'parent'], ['Hide paused bots', 'owner'], ['Hide sleeping workers', 'read'],
+      ['Hide paused bots', 'owner'], ['Hide inactive worker workspaces', 'read'],
     ]) {
       const control = botFilters.getByRole('checkbox', { name: label });
       assert.equal(await control.isChecked(), false);
       await control.check();
       assert.equal(await page.locator(`[data-id="${affected}"]`).count(), 0);
     }
-    assert.equal(await page.locator('#inventory-count').textContent(), '2 / 5 sessions');
+    assert.equal(await page.locator('#inventory-count').textContent(), '3 / 5 sessions');
     await page.reload();
     await page.locator('[data-id="unread"]').waitFor();
-    assert.equal(await page.locator('#inventory-count').textContent(), '2 / 5 sessions');
+    assert.equal(await page.locator('#inventory-count').textContent(), '3 / 5 sessions');
     await settings.click();
-    for (const control of await botFilters.getByRole('checkbox').all()) {
+    for (const control of await botFilters.locator('#hide-paused-bots, #hide-sleeping-workers').all()) {
       assert.equal(await control.isChecked(), true);
       await control.uncheck();
     }
+    // A real HTML interaction checks the new setting and old preference independently.
+    await page.evaluate(() => {
+      window.currentSession = 'parent';
+      window.fixture.sessions.push({ ...window.fixture.sessions[0], id: 'old-bot', sessionId: 'old-bot',
+        tabId: 'old-bot', workspaceId: 'old-home', botId: 'old-bot-id', botHomeChat: false,
+        sleepingBot: false, pausedBot: false, lastMessageAt: Date.now() - 2 * 60 * 60 * 1000 });
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    await page.locator('[data-id="parent"][aria-current="true"]').waitFor();
+    await page.locator('[data-id="old-bot"]').waitFor();
+    await page.locator('#hide-inactive-bots').check();
+    assert.equal(await page.locator('[data-id="old-bot"]').count(), 0);
+    await page.locator('#completed').selectOption('all');
+    assert.equal(await page.locator('[data-id="old-bot"]').count(), 1);
+    await page.locator('#completed').selectOption('60');
+    assert.equal(await page.locator('[data-id="old-bot"]').count(), 0);
+    await page.reload(); await settings.click();
+    assert.equal(await page.locator('#hide-inactive-bots').isChecked(), true);
+    await page.locator('#hide-inactive-bots').uncheck();
     const visual = id => page.locator(`[data-id="${id}"] .lamp`).evaluate(node => ({ animation: getComputedStyle(node).animationName, opacity: getComputedStyle(node).opacity }));
     assert.equal((await visual('unread')).animation, 'breathe-unread');
     assert.deepEqual(await visual('read'), { animation: 'none', opacity: '0.75' });
@@ -261,6 +292,7 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
       for (const width of [265, 320, 375, 414, 768]) {
         await page.setViewportSize({ width, height: 740 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        assert.equal(await border(), '1px');
         await page.locator('#inventory-details').evaluate(node => { node.open = true; });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         await page.locator('#inventory-details').evaluate(node => { node.open = false; });

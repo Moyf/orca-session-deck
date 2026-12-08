@@ -21,12 +21,13 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
 #refresh[data-state="busy"] { cursor: progress; }
 #refresh[data-state="busy"] svg { animation: opening .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { #refresh[data-state="busy"] svg { animation: none; } }
-#filters { display: flex; flex-shrink: 0; flex-direction: column; gap: 8px; margin: 4px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--orca-border, GrayText); font-size: 12px; }
+#filters { display: flex; flex-shrink: 0; flex-direction: column; gap: 8px; margin: 4px 0 0; padding-bottom: 8px; border-bottom: 0; font-size: 12px; }
+#settings-options:not([hidden]) { padding-bottom: 8px; border-bottom: 1px solid var(--orca-border, GrayText); }
 #settings-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-height: 40dvh; overflow-y: auto; }
 #filters label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .filter-options { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 6px 12px; }
-.bot-filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 12px; min-inline-size: 0; margin: 3px 0 0; padding: 5px 0 0; border: 0; border-top: 1px solid var(--orca-border, GrayText); }
-.bot-filters legend { padding: 0 6px 0 0; color: var(--orca-muted-foreground, GrayText); }
+.settings-group { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 12px; min-inline-size: 0; margin: 3px 0 0; padding: 5px 0 0; border: 0; border-top: 1px solid var(--orca-border, GrayText); }
+.settings-group legend { padding: 0 6px 0 0; color: var(--orca-muted-foreground, GrayText); }
 #filters select, #filters input { max-width: 100%; }
 #filters input[type="search"] { box-sizing: border-box; width: 100%; min-width: 0; }
 #filters input[type="search"], #filters select { min-height: 24px; padding: 2px 6px; border: 1px solid var(--orca-input, GrayText); border-radius: 4px; color: inherit; background: var(--orca-background, Canvas); font: inherit; }
@@ -61,9 +62,9 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
   top: 2px;
   left: 50%;
   translate: -50% 0;
-  width: 9px;
-  height: 8px;
-  background: #e99598;
+  width: 7px;
+  height: 6px;
+  background: #e6797d;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   pointer-events: none;
 }
@@ -123,3 +124,5 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
   overflow-wrap: anywhere;
   z-index: 1;
 }
+
+#search-slot { flex: 1 1 100%; min-width: 0; }

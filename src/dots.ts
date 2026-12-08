@@ -2,6 +2,7 @@ import { visibleSessions } from "./model";
 import type { Relation, Session, Snapshot } from "./protocol";
 import { botAvatar, labelBotSession, readBotLayout, resolveLinks, splitLights, type BotLayout } from "./bot-layout";
 import { curve, incident, lightTitle, readControls, sortSessions } from "./light-visuals";
+import { inactiveBotRows } from "./inactive-bots";
 import { inventoryView } from "./inventory-view";
 
 function element<K extends keyof HTMLElementTagNameMap>(id: string, name: K) {
@@ -25,7 +26,7 @@ const sessionScroll = element("session-scroll", "div");
 const search = element("search", "input");
 const showNames = element("show-names", "input");
 const showConnections = element("show-connections", "input");
-const hideSleepingBots = element("hide-sleeping-bots", "input");
+const hideInactiveBots = element("hide-inactive-bots", "input");
 const hidePausedBots = element("hide-paused-bots", "input");
 const hideSleepingWorkers = element("hide-sleeping-workers", "input");
 const completed = element("completed", "select");
@@ -45,6 +46,7 @@ const lights = new Map<string, Light>();
 let links: Relation[] = [];
 let activeNode: string | null = null;
 let currentSessionId: string | null = null;
+let currentKnown = false;
 let currentRequestPending = false;
 let panelClosed = false;
 let botLayout: readonly BotLayout[] = [];
@@ -139,16 +141,20 @@ async function readCurrentSession() {
   if (panelClosed || document.hidden || currentRequestPending) return;
   currentRequestPending = true;
   let id: string | null = null;
+  let known = false;
   try {
     ({ id } = await orca.plugin.request("deck.active", {}, { timeoutMs: 5000 }));
+    known = id !== null;
   } catch { /* No verified current session. */ }
   finally { currentRequestPending = false; }
-  if (panelClosed || id === currentSessionId) return;
+  if (panelClosed || (id === currentSessionId && known === currentKnown)) return;
+  currentKnown = known;
   const previous = currentSessionId && lights.get(currentSessionId);
   currentSessionId = id;
   if (previous) markCurrent(previous);
   const current = id && lights.get(id);
   if (current) markCurrent(current);
+  if (hideInactiveBots.checked) render();
 }
 
 async function open(light: Light) {
@@ -209,10 +215,13 @@ function render() {
     notice.textContent = noticeError || "Loading sessions…";
     return;
   }
+  const hiddenBots = hideInactiveBots.checked && currentKnown && !snapshot.error
+    ? inactiveBotRows(snapshot.sessions, snapshot.relations || [], completed.value, Date.now(), currentSessionId)
+    : new Set<string>();
   const query = search.value.trim().toLowerCase();
   const selected = snapshot.sessions
-    .filter(row => !(hideSleepingBots.checked && row.sleepingBot) &&
-      !(hidePausedBots.checked && row.pausedBot) && !(hideSleepingWorkers.checked && row.sleepingWorker))
+    .filter(row => !hiddenBots.has(row.id))
+    .filter(row => !(hidePausedBots.checked && row.pausedBot) && !(hideSleepingWorkers.checked && row.sleepingWorker))
     .map(row => labelBotSession(row, botLayout))
     .filter(row => !query || `${lightTitle(row)} ${row.title} ${row.workspace} ${row.provider}`.toLowerCase().includes(query));
   const group = splitLights(selected, botLayout);
@@ -350,14 +359,14 @@ try {
   const saved = readControls(JSON.parse(localStorage.getItem(preferencesKey) || "null"));
   state.value = saved.state; completed.value = saved.completed; layout.value = saved.layout; sort.value = saved.sort;
   showNames.checked = saved.showNames; showConnections.checked = saved.showConnections;
-  hideSleepingBots.checked = saved.hideSleepingBots;
+  hideInactiveBots.checked = saved.hideInactiveBots;
   hidePausedBots.checked = saved.hidePausedBots;
   hideSleepingWorkers.checked = saved.hideSleepingWorkers;
 } catch { /* Defaults remain usable when local storage is unavailable. */ }
 filters.addEventListener("input", () => {
   try { localStorage.setItem(preferencesKey, JSON.stringify({ state: state.value, completed: completed.value, layout: layout.value, sort: sort.value,
     showNames: showNames.checked, showConnections: showConnections.checked,
-    hideSleepingBots: hideSleepingBots.checked, hidePausedBots: hidePausedBots.checked,
+    hideInactiveBots: hideInactiveBots.checked, hidePausedBots: hidePausedBots.checked,
     hideSleepingWorkers: hideSleepingWorkers.checked })); } catch { /* No new storage capability. */ }
   render();
 });

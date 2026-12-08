@@ -36,8 +36,8 @@ function annotateBotHome(row, bot, chats, shown) {
       shown.places[0].paneKey !== row.paneKey) return row;
   const homes = chats.chats.filter(chat => chat.home === true && chat.closed === false);
   const exact = chats.chats.filter(chat => bare(chat.id) === bare(shown.orcaSessionId));
-  if (homes.length !== 1 || exact.length !== 1 || exact[0] !== homes[0]) return row;
-  return { ...row, botHomeChat: true, botName: bot.name };
+  if (exact.length !== 1 || exact[0].closed !== false) return row;
+  return { ...row, botId: bot.id, ...(homes.length === 1 && exact[0] === homes[0] ? { botHomeChat: true, botName: bot.name } : {}) };
 }
 function projectInventory(inventory, tabsResult, contexts = {}, marks = null) {
   const snapshots = tabsResult.snapshots || [];

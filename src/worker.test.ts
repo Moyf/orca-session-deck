@@ -107,6 +107,23 @@ test("status bar omits completed sessions and honors the default-on visibility p
   }
 });
 
+test("status bar hides zero waiting without leaving a separator", async () => {
+  for (const [agents, expected] of [
+    [[], "Sessions 0 working"],
+    [[terminal], "Sessions 1 working"],
+    [[chat, terminal], "Sessions 1 working · 1 waiting"],
+  ] as const) {
+    const host = mockHost({ capabilities, results: { ...base, "agents.list": { agents: [...agents] } } });
+    const worker = await mountWorker(main, { host, events });
+    try {
+      await worker.request("deck.get", {});
+      const status = host.callsOf("statusBar.update").at(-1) as { text?: string } | undefined;
+      assert.equal(status?.text, expected);
+    } finally {
+      await worker.deactivate();
+    }
+  }
+});
 test("lists nonterminal and terminal rows; exact focus only for terminal", async () => {
   const host = mockHost({ capabilities, results: base });
   const worker = await mountWorker(main, { host, events });

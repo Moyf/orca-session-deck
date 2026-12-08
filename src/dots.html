@@ -22,36 +22,37 @@
       </button>
     </header>
     <form id="filters" aria-label="Session filters">
-      <input id="search" type="search" aria-label="Find sessions" placeholder="Find sessions">
       <div id="settings-options" role="group" aria-label="Session Deck settings" hidden>
-        <label>State <select id="state">
-          <option value="all">All</option><option value="working">Working</option><option value="waiting">Waiting</option>
-          <option value="done">Done</option><option value="error">Error</option><option value="idle">Idle</option>
-          <option value="offline">Offline</option><option value="unknown">Unknown</option>
-        </select></label>
-        <label>Completed in <select id="completed" title="How far back to show completed sessions">
-          <option value="hide">Hidden</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option>
-          <option value="180">3 hours</option><option value="360">6 hours</option><option value="today">Today</option>
-          <option value="4320">3 days</option><option value="all">All</option>
-        </select></label>
-        <label>Layout <select id="layout">
-          <option value="flow">Flow</option><option value="grid">Equal columns</option>
-        </select></label>
-        <label>Sort by <select id="sort" title="Sessions without a timestamp appear last in time-based sorts.">
-          <option value="default">Default</option><option value="message">Last message</option>
-          <option value="created">Creation time</option><option value="name">Name A–Z</option>
-        </select></label>
-        <div class="filter-options">
+        <fieldset class="settings-group">
+          <legend>Display</legend>
+          <label>Layout <select id="layout">
+            <option value="flow">Flow</option><option value="grid">Equal columns</option>
+          </select></label>
+          <label>Sort by <select id="sort" title="Sessions without a timestamp appear last in time-based sorts.">
+            <option value="default">Default</option><option value="message">Last message</option>
+            <option value="created">Creation time</option><option value="name">Name A–Z</option>
+          </select></label>
           <label><input id="show-names" type="checkbox" checked> Show names</label>
           <label><input id="show-connections" type="checkbox" checked> Show connections</label>
-        </div>
-        <fieldset class="bot-filters">
-          <legend>Bot filters</legend>
-          <label><input id="hide-sleeping-bots" type="checkbox"> Hide sleeping bots</label>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>Filters</legend>
+          <label>State <select id="state">
+            <option value="all">All</option><option value="working">Working</option><option value="waiting">Waiting</option>
+            <option value="done">Done</option><option value="error">Error</option><option value="idle">Idle</option>
+            <option value="offline">Offline</option><option value="unknown">Unknown</option>
+          </select></label>
+          <label>Time range <select id="completed" title="Time range for completed sessions and inactive bots">
+            <option value="hide">Hidden</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option>
+            <option value="180">3 hours</option><option value="360">6 hours</option><option value="today">Today</option>
+            <option value="4320">3 days</option><option value="all">All</option>
+          </select></label>
+          <label><input id="hide-inactive-bots" type="checkbox" title="Uses Time range; All or Hidden disables time-based hiding"> Hide inactive bots</label>
           <label><input id="hide-paused-bots" type="checkbox"> Hide paused bots</label>
-          <label><input id="hide-sleeping-workers" type="checkbox"> Hide sleeping workers</label>
+          <label><input id="hide-sleeping-workers" type="checkbox"> Hide inactive worker workspaces</label>
         </fieldset>
       </div>
+      <input id="search" type="search" aria-label="Find sessions" placeholder="Find sessions">
     </form>
     <div id="session-scroll">
       <main id="board">
