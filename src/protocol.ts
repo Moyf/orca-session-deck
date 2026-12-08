@@ -1,0 +1,46 @@
+export type Status = "working" | "waiting" | "done" | "idle" | "error" | "offline" | "unknown";
+export type Session = {
+  id: string;
+  source: "orca";
+  workspaceId: string;
+  workspace: string;
+  branch?: string | null;
+  hostId: string | null;
+  title: string;
+  provider: string;
+  sessionId: string | null;
+  terminalId: string | null;
+  status: Status;
+  stateChangedAt: number;
+  titleExact?: boolean;
+  paneKey?: string;
+  tabId?: string | null;
+  runtimeId?: string;
+  botHome?: boolean;
+  botName?: string | null;
+  /** True only after canonical Bot home-root and current-pane verification. */
+  botHomeChat?: boolean;
+  unread?: boolean | null;
+  parentPaneKey?: string | null;
+  tabOnly?: boolean;
+};
+export type Relation = { from: string; to: string; kind: "parent" | "owner"; label: string };
+export type Snapshot = {
+  sessions: Session[];
+  checkedAt: number;
+  focusedWorkspaceId: string | null;
+  warnings: string[];
+  error: string | null;
+  relations?: Relation[];
+  coverage?: { workspaces: number; agentRows: number; missing: number; remote: number; ambiguous: number; noTab: number; unreadUnknown: number; botHomes: number; botRows: number; openChatTabs: number; tabOnly?: number };
+};
+export type Navigation = { ok: boolean; exact: boolean; message: string };
+declare module "orca" {
+  interface PluginRequests {
+    "deck.get": { input: { refresh?: boolean }; output: Snapshot };
+    "deck.open": { input: { id: string }; output: Navigation };
+  }
+  interface PluginPanelEvents {
+    "deck.changed": Snapshot;
+  }
+}

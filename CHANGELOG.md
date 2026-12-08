@@ -1,0 +1,21 @@
+# Changelog
+
+## [0.1.0] — 2026-12-08
+
+### Fixed
+- Replaced the dense inventory footer paragraph with a compact visible/total/filter summary and collapsed structured details for coverage, unread evidence, connections and readable inventory notes; errors remain visible separately.
+- Display verified owning Bot names in bold only for canonical Home-chat roots, preserving regular/custom chat titles (including chats named Home) in normal weight.
+- Reconcile Bot avatar images after late layout arrival and manual refresh, instead of permanently skipping them when the session lamp renders first; preserve existing lamp elements and test both loading orders.
+- Resolve Bot-light titles using a unique provider/current-pane/canonical-root metadata join during explicit local sync; preserve Unicode custom titles and use visibly marked verified Bot/workspace fallbacks for unmatched, ambiguous or untitled chats.
+- Added title-join and displayed-label regressions without changing lamp/avatar rendering, navigation or plugin permissions.
+- Reused the original Deck's authenticated local transport for complete open/observed local pane inventory, exact Unicode tab titles and verified same-workspace native/Bot tab activation; removed the avoidable 100-workspace/provider-ID gaps and replaced generic partial warnings with specific counts/scope.
+- Added runtime-verified dispatch-parent curves with a default-on persisted connections control, both-endpoint pointer/keyboard highlight, and explicit relation labels.
+- Restored completed-unread breathing and steady 75%-opacity read lights from authoritative turn marks; unknown stays explicit and failed navigation never acknowledges a turn.
+
+### Added
+
+- Added an Orca-native Session Deck panel, status-bar counts, and action feedback.
+- Ported status normalization and completion windows to a pure TypeScript model.
+- Added exact terminal focus and exact chat activation via verified tab and workspace identities.
+- Added event updates, inventory reconciliation and offline panel/worker tests.
+- Restored colored session lights with names on by default and added an upper Bot avatar strip. Verified parent-child links rest as dashed lines and highlight with a flow on hover or keyboard focus.

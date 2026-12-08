@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Session Deck</title>
+    <link rel="stylesheet" href="./dots.css">
+    <script type="module" src="./dots.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Session Deck</h1>
+      <span id="refresh-status" role="status"></span>
+      <button type="button" id="refresh" aria-label="Refresh sessions" title="Refresh sessions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.7M20 5v6h-6"/></svg>
+      </button>
+    </header>
+    <form id="filters" aria-label="Session filters">
+      <input id="search" type="search" aria-label="Find sessions" placeholder="Find sessions">
+      <label>State <select id="state">
+        <option value="all">All</option><option value="working">Working</option><option value="waiting">Waiting</option>
+        <option value="done">Done</option><option value="error">Error</option><option value="idle">Idle</option>
+        <option value="offline">Offline</option><option value="unknown">Unknown</option>
+      </select></label>
+      <label>Completed window <select id="completed">
+        <option value="hide">Hidden</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option>
+        <option value="180">3 hours</option><option value="360">6 hours</option><option value="today">Today</option>
+        <option value="4320">3 days</option><option value="all">All</option>
+      </select></label>
+      <div class="filter-options">
+        <label><input id="show-names" type="checkbox" checked> Show names</label>
+        <label><input id="show-connections" type="checkbox" checked> Show connections</label>
+      </div>
+    </form>
+    <main id="board">
+      <svg id="links" aria-hidden="true"></svg>
+      <section id="bots" aria-label="Bot sessions" hidden>
+        <h2>Bot sessions</h2>
+        <div id="bot-deck" aria-label="Bot session lights" role="group"></div>
+      </section>
+      <div id="deck" aria-label="Session lights" role="group"></div>
+      <div id="tooltip" role="tooltip" hidden></div>
+    </main>
+    <p id="notice" role="status">Loading sessions…</p>
+    <p id="feedback" role="status" hidden></p>
+    <footer id="inventory" aria-label="Inventory summary" hidden>
+      <div class="inventory-overview" role="status">
+        <span id="inventory-count"></span>
+        <span id="inventory-filtered" hidden></span>
+      </div>
+      <details id="inventory-details">
+        <summary><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><span>Details</span><span id="inventory-notes-count" hidden></span></summary>
+        <div class="inventory-detail-body">
+          <dl id="inventory-facts"></dl>
+          <ul id="inventory-notes" aria-label="Inventory notes" hidden></ul>
+        </div>
+      </details>
+    </footer>
+  </body>
+</html>

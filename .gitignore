@@ -1,0 +1,6 @@
+node_modules/
+.orca/
+src/bot-layout.local.json
+src/bot-layout.local.json.new
+src/avatars/
+VERIFICATION.md
