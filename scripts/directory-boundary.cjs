@@ -6,7 +6,7 @@ const metadata = [
   'LICENSE', 'README.md', 'README.zh-CN.md', 'orca-plugin.json', 'shared-core.json', 'tsconfig.json',
   'assets/cover.png', 'assets/sessions.png', 'assets/settings.png', 'assets/banner.png',
   'scripts/directory-boundary.cjs', 'scripts/dots-smoke.cjs', 'tests/directory-boundary.test.cjs',
-  'tests/timestamp-fixture.cjs', 'tests/timestamp-fixture.d.cts', 'tests/timestamps.test.cjs', 'tests/bot-roster.test.cjs',
+  'tests/filter-settings.test.cjs', 'tests/timestamp-fixture.cjs', 'tests/timestamp-fixture.d.cts', 'tests/timestamps.test.cjs', 'tests/bot-roster.test.cjs',
 ];
 const runtime = ['src/worker.ts', 'src/directory-adapter.ts', 'src/session-timestamps.cjs', 'src/session-timestamps.d.cts', 'src/bot-roster.cjs', 'src/bot-roster.d.cts'];
 const ui = ['src/panel.tsx'];

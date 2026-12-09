@@ -7,6 +7,7 @@
     "src/dots.css",
     "src/dots.html",
     "src/dots.ts",
+    "src/filter-settings.ts",
     "src/inactive-bots.ts",
     "src/inventory-view.ts",
     "src/light-visuals.ts",

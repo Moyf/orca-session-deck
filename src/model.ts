@@ -1,3 +1,4 @@
+import { timeRangeStart } from "./filter-settings";
 // Portable semantics adapted from Agent Session Deck's session-catalog.cjs.
 import type { Session, Status } from "./protocol";
 
@@ -45,10 +46,9 @@ export function visibleSessions(
     if (!["done", "idle", "error"].includes(row.status)) return true;
     if (completed === "all") return true;
     if (completed === "hide") return false;
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    const threshold = completed === "today" ? start.getTime() : now - Number(completed) * 60_000;
-    return row.timeUnknown === true || (row.stateChangedAt > 0 && row.stateChangedAt <= now && row.stateChangedAt >= threshold);
+    const threshold = timeRangeStart(completed, now);
+    return row.timeUnknown === true || (threshold !== null &&
+      row.stateChangedAt > 0 && row.stateChangedAt <= now && row.stateChangedAt >= threshold);
   });
 }
 export function counts(rows: Session[]) {

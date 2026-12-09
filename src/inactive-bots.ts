@@ -1,13 +1,10 @@
+import { timeRangeStart } from "./filter-settings";
 import type { Relation, Session } from "./protocol";
 
 // Only exact roster/chat ownership and exact dispatch parent edges count.
 export function inactiveBotRows(rows: Session[], links: Relation[], window: string, now: number, current: string | null): Set<string> {
-  let threshold: number;
-  if (window === "today") {
-    const start = new Date(now); start.setHours(0, 0, 0, 0); threshold = start.getTime();
-  } else if (["30", "60", "180", "360", "4320"].includes(window)) {
-    threshold = now - Number(window) * 60_000;
-  } else return new Set();
+  const threshold = timeRangeStart(window, now);
+  if (threshold === null) return new Set();
   const result = new Set<string>();
   const groups = new Map<string, Session[]>();
   for (const row of rows) if (row.botHome && row.botId) groups.set(row.botId, [...(groups.get(row.botId) || []), row]);
