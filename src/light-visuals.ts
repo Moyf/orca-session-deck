@@ -4,22 +4,7 @@ export function lightTitle(row: Session): string {
   return row.botHomeChat && row.botName ? row.botName : row.title;
 }
 
-export const DEFAULT_CONTROLS = {
-  state: "all", completed: "60", layout: "flow", sort: "default", showNames: true, showConnections: true,
-  hidePausedBots: false, hideSleepingWorkers: false, hideInactiveBots: false,
-};
-export function readControls(value: unknown): typeof DEFAULT_CONTROLS {
-  const saved = value && typeof value === "object" ? value as Partial<typeof DEFAULT_CONTROLS> : {};
-  return { state: ["all", "working", "waiting", "done", "error", "idle", "offline", "unknown"].includes(saved.state || "") ? saved.state! : "all",
-    completed: ["hide", "30", "60", "180", "360", "today", "4320", "all"].includes(saved.completed || "") ? saved.completed! : "60",
-    layout: saved.layout === "grid" ? "grid" : "flow",
-    sort: ["message", "created", "name"].includes(saved.sort || "") ? saved.sort! : "default",
-    showNames: saved.showNames !== false, showConnections: saved.showConnections !== false,
-    hideInactiveBots: saved.hideInactiveBots === true,
-    hidePausedBots: saved.hidePausedBots === true,
-    hideSleepingWorkers: saved.hideSleepingWorkers === true,
-  };
-}
+export { DEFAULT_CONTROLS, readControls } from "./filter-settings";
 const titleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 export function sortSessions(rows: Session[], order: string, existingOrder: ReadonlyMap<string, number>) {
