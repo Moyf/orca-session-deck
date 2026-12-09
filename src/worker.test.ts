@@ -222,7 +222,8 @@ test("missing stable identity omitted; incomplete and offline views are explicit
   try {
     const first = await worker.request("deck.get", {});
     assert.equal(first.sessions.length, 1);
-    assert.equal(first.warnings.length, 2);
+    assert.ok(first.warnings.some((warning) => warning.includes("inventory is incomplete")));
+    assert.ok(first.warnings.some((warning) => warning.includes("without a stable session")));
     host.respond("workspace.list", () => {
       throw hostError("unavailable");
     });

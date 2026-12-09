@@ -400,6 +400,47 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.deepEqual(await page.evaluate(() => window.lastAck), { id:'host-chat', reviewTurn:43 });
     await page.locator('#review-actions').waitFor({state:'hidden'});
     assert.equal((await visual('host-chat')).animation, 'none');
+    // Directory entries remain neutral, keyboard-expandable groups beside real session lights.
+    await page.evaluate(() => {
+      window.fixture.botRoster = [
+        { name: '🧑‍💻 Example Bot with a deliberately long name', chats: [
+          { title: 'Home title', home: true }, { title: 'Side title', home: false },
+        ] },
+        { name: '', chats: [] },
+      ];
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await page.locator('#bot-roster').isVisible(), true);
+    assert.equal(await page.locator('#bot-roster .roster-avatar').first().textContent(), '🧑‍💻');
+    assert.equal(await page.locator('#bot-roster .roster-avatar').last().textContent(), '?');
+    assert.equal(await page.locator('#bot-roster .lamp, #bot-roster a, #bot-roster button').count(), 0);
+    const rosterSummary = page.locator('#bot-roster summary').first();
+    assert.match(await rosterSummary.getAttribute('aria-label'), /Bot .*2 chats, live status unavailable/);
+    await rosterSummary.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), true);
+    assert.deepEqual(await page.locator('#bot-roster details').first().locator('li').allTextContents(), ['Home · Home title', 'Chat · Side title']);
+    await page.evaluate(() => window.callbacks.forEach(fn => fn(window.fixture)));
+    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), true);
+    assert.equal(await rosterSummary.evaluate(node => document.activeElement === node), true);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), false);
+    await page.evaluate(() => {
+      window.savedSegmenter = Intl.Segmenter;
+      Intl.Segmenter = undefined;
+      window.fixture.botRoster[0].name = '👩🏽‍🚀 Fallback';
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await page.locator('#bot-roster .roster-avatar').first().textContent(), '👩🏽‍🚀');
+    await page.evaluate(() => { Intl.Segmenter = window.savedSegmenter; });
+    for (const width of [240, 320, 515]) {
+      await page.setViewportSize({ width, height: 740 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.equal(await page.locator('#bot-roster .roster-avatar').first().evaluate(node => {
+        const r = node.getBoundingClientRect();
+        return r.width === r.height && r.width === 23;
+      }), true);
+    }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters', 'local-date-sorts-and-fallback','pending-is-not-native-unread','mark-specific-observed-turn','verified-bot-tooltip','reduced-motion-reminder'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

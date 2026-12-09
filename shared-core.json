@@ -16,6 +16,8 @@
   "directoryAdapterFiles": [
     "src/directory-adapter.ts",
     "src/session-timestamps.cjs",
-    "src/session-timestamps.d.cts"
+    "src/session-timestamps.d.cts",
+    "src/bot-roster.cjs",
+    "src/bot-roster.d.cts"
   ]
 }

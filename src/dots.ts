@@ -14,6 +14,8 @@ function element<K extends keyof HTMLElementTagNameMap>(id: string, name: K) {
 const deck = element("deck", "div");
 const botDeck = element("bot-deck", "div");
 const botsSection = document.getElementById("bots")!;
+const rosterSection = element("bot-roster", "section");
+const rosterList = element("bot-roster-list", "div");
 const board = element("board", "main");
 const linksSvg = document.querySelector<SVGSVGElement>("#links")!;
 const tooltip = element("tooltip", "div");
@@ -351,9 +353,46 @@ function render() {
 
 let preferredSort = "default";
 let revision = 0;
+let rosterRevision = "";
+function botInitial(name: string): string {
+  const value = name.trim();
+  if (!value) return "?";
+  const Segmenter = (Intl as typeof Intl & { Segmenter?: new (locale?: string, options?: { granularity: "grapheme" }) =>
+    { segment(input: string): Iterable<{ segment: string }> } }).Segmenter;
+  const first = Segmenter ? new Segmenter(undefined, { granularity: "grapheme" }).segment(value)[Symbol.iterator]().next().value?.segment
+    : value.match(/^(?:\p{Regional_Indicator}{2}|\P{Mark}[\p{Mark}\p{Emoji_Modifier}]*(?:\u200d\P{Mark}[\p{Mark}\p{Emoji_Modifier}]*)*)/u)?.[0];
+  return first?.toLocaleUpperCase() || "?";
+}
 function apply(value: Snapshot) {
   revision++;
   snapshot = value;
+  const roster = value.botRoster || [];
+  rosterSection.hidden = !roster.length;
+  const rosterKey = JSON.stringify(roster);
+  if (rosterKey !== rosterRevision) rosterList.replaceChildren(...roster.map(bot => {
+    const name = bot.name.trim() || "Bot";
+    const group = document.createElement("details");
+    group.className = "roster-bot";
+    const title = document.createElement("summary");
+    title.setAttribute("aria-label", `Bot ${name}, ${bot.chats.length} chats, live status unavailable`);
+    const badge = document.createElement("span");
+    badge.className = "roster-avatar";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = botInitial(bot.name);
+    const label = document.createElement("span");
+    label.className = "roster-name";
+    label.textContent = name;
+    title.append(badge, label);
+    const list = document.createElement("ul");
+    list.replaceChildren(...bot.chats.map(chat => {
+      const item = document.createElement("li");
+      item.textContent = `${chat.home ? "Home" : "Chat"} · ${chat.title}`;
+      return item;
+    }));
+    group.append(title, list);
+    return group;
+  }));
+  rosterRevision = rosterKey;
   if (value.hostApiOnly) {
     for (const control of [showConnections, hideInactiveBots, hidePausedBots, hideSleepingWorkers]) {
       control.checked = false;

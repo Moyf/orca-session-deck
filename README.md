@@ -4,12 +4,13 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Orca 1.4.297+](https://img.shields.io/badge/Orca-1.4.297%2B-4169e1)](https://orca.dev/plugins/moyf/orca-session-deck) [![GitHub release](https://img.shields.io/github/v/release/Moyf/orca-session-deck)](https://github.com/Moyf/orca-session-deck/releases)
 
-![Session Deck panel with example session lights](assets/cover.png)
+![Session Deck cover with a simulated Bot directory and session lights](assets/cover.png)
 
-![Session lights in the panel using illustrative data](assets/sessions.png)
+![Bot directory and session lights with simulated data](assets/banner.png)
 
-![Panel settings and filters using illustrative data](assets/settings.png)
+![Compact panel showing Bot initials and simulated session lights](assets/sessions.png)
 
+![Narrow panel showing an expanded Bot directory and simulated session lights](assets/settings.png)
 
 Live session lights in Orca’s right sidebar, with a count in the status bar. Requires Windows desktop Orca 1.4.297 or newer. Orca loads the plugin from source without a build step.
 
@@ -25,6 +26,7 @@ Enable the plugin and approve the capabilities below. Click the status item to t
 - **Needs review:** A green light breathes when Session Deck observes a working or waiting session finish. This is a local reminder, not Orca’s unread status. Select that session in **Needs review** and click **Mark reviewed**, or follow its light to a confirmed exact session. Merely opening a workspace does not acknowledge it. Reminders live in memory while this worker is running; already finished sessions do not start blinking when the plugin opens.
 - **Click a light:** a terminal light focuses that exact terminal when Orca confirms it. A chat light requests opening its workspace; select the chat there. Session Deck does not claim exact chat navigation or mark any session read, even on a successful click. A failed or cancelled click does not acknowledge a turn or retry the action.
 - **Display:** search by name; filter by state and completion window; choose Flow or Equal columns; sort by Orca’s inventory order or name. **Last message** and **Creation time** are available when the corresponding timestamp can be matched to a visible local chat; unknown values sort last. **Details** shows inventory warnings, including partial counts.
+- **Bot sessions:** neutral initial badges represent local Bots; expand a Bot to see its open Home and other chats. These are directory entries, not live status lights, and do not navigate or imply who started a worker.
 - **Coverage:** the Host API does not expose the entire saved Bot/chat inventory, active chat tab, per-turn unread marks, or verified Bot-to-worker connections. This version does not infer those values. Unread is unknown, so lights do not flash or dim based on a guessed read state.
 
 ## Choose an edition
@@ -53,7 +55,7 @@ Inventory, status and navigation use Orca’s published Host API. The plugin doe
 
 **Narrow, read-only timestamp exception:** for **Last message** and **Creation time**, the worker opens the local Orca `agent-session-domain.db` in SQLite read-only mode, using the profile directory provided by Orca to the worker. It resolves timestamps for local chats already listed by the Host API; it does not export message content or query remote chats, and it does not transmit results. If the profile, database, schema or identity cannot be verified, those timestamps remain unavailable. This follows [the directory reviewer’s timestamp exception](https://github.com/Moyf/orca-session-deck/issues/1#issuecomment-7521137022); the lookup will migrate to the published Host API once it exposes these timestamps.
 
-Exact ordinary structured-chat focus still needs a supported API. This release does not invoke the public Bot chat CLI. See Orca’s open requests for [structured chat focus](https://github.com/stablyai/orca/issues/57775) and [Bot/chat context](https://github.com/stablyai/orca/issues/60887).
+**Local Bot directory:** the worker invokes only `bot list --environment local --json` and `bot chats --bot <stable UUID> --environment local --json`, without a shell. It locates the CLI only from the running Windows Orca installation and uses Orca's supplied profile; otherwise the list is unavailable. It limits results and execution time, coalesces refreshes and backs off on failure. Orca's chat response includes last-asked and last-said text; the worker parses the response only at the execution boundary and retains and sends to the panel only Bot names, open chat titles and Home flags. It does not log or store message text. This directory does not expose live status, exact navigation, avatars or verified worker connections. See [CLI path request](https://github.com/stablyai/orca/issues/57124) and [Bot/chat context](https://github.com/stablyai/orca/issues/60887).
 
 ## Development
 
@@ -70,7 +72,7 @@ Run `node scripts/dots-smoke.cjs` with Playwright and esbuild to exercise the pa
 
 ## Maintaining the two editions
 
-This repository is the directory edition. Its static entry point, `src/worker.ts`, selects the directory adapter at build/source-review time; there is no edition switch, remote loader or dependency on the manual-install edition. The only exception to published Host API data is the local timestamp lookup described above. Changes to the directory edition still require catalog review.
+This repository is the directory edition. Its static entry point, `src/worker.ts`, selects the directory adapter at build/source-review time; there is no edition switch, remote loader or dependency on the manual-install edition. Published Host API data is supplemented only by the documented local timestamp lookup and fixed read-only Bot CLI calls described above. Changes to the directory edition still require catalog review.
 
 The panel, model, request protocol, status bar, refresh queue, and navigation cancellation rules are shared as **plain source**, listed in `shared-core.json`. An independently installed edition pins a full Git commit and vendors those files at their original paths (and the license). The optional `directoryAdapterFiles` list lets it reuse the directory edition’s supported inventory and navigation instead of copying that logic by hand. Updating these files in the downstream edition means changing the pin and regenerating the vendor copy, not maintaining two copies by hand.
 

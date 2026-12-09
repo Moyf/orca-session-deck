@@ -4,6 +4,7 @@ import { deckErrorCode } from "./deck-adapter";
 import type { Session } from "./protocol";
 import { cleanTitle, sessionKey, statusOf } from "./model";
 import { readSessionTimestamps } from "./session-timestamps.cjs";
+import { createBotRoster } from "./bot-roster.cjs";
 
 // Static entry: no alternative or configurable transport in the directory edition.
 export type WorkspaceLocator = { id: string; kind: "worktree" | "folder"; hostId: string | null; path: string };
@@ -11,6 +12,7 @@ export function createDirectoryAdapter(
   orca: OrcaWorkerApi,
   onWorkspaces?: (rows: readonly WorkspaceLocator[]) => void,
 ): DeckAdapter {
+  const roster = createBotRoster();
   return {
     hostApiOnly: true,
     async inventory(snapshot, outcomes) {
@@ -88,10 +90,13 @@ export function createDirectoryAdapter(
       for (const id of ambiguous) unique.delete(id);
       if (ambiguous.size)
         warnings.push("Ambiguous session identities were omitted; counts are partial.");
+      const directory = await roster.fetchRoster();
+      if (directory.warning) warnings.push(directory.warning);
       return {
         sessions: readSessionTimestamps([...unique.values()]),
         focusedWorkspaceId: context?.workspaceId || null,
         warnings: [...new Set(warnings)],
+        botRoster: directory.bots,
       };
     },
     async open(row, signal) {

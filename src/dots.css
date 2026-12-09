@@ -37,6 +37,19 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
 #review-actions button:disabled { opacity: .5; cursor: default; }
 #board { position: relative; }
 #session-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 0 4px; }
+#bot-roster { margin: 4px 0 12px; font-size: 12px; }
+#bot-roster h2 { margin: 0 0 3px 3px; font-size: 11px; font-weight: 500; color: var(--orca-muted-foreground, GrayText); }
+#bot-roster-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; }
+.roster-bot { min-width: 0; max-width: 100%; }
+.roster-bot[open] { flex: 1 1 100%; }
+.roster-bot summary { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: min(208px, 100%); height: 32px; padding: 0 8px; border-radius: 6px; box-sizing: border-box; cursor: pointer; list-style: none; }
+.roster-bot summary::-webkit-details-marker { display: none; }
+.roster-bot summary:hover { background: var(--orca-accent, ButtonFace); }
+.roster-bot summary:focus-visible { outline: 2px solid var(--orca-foreground, CanvasText); outline-offset: -2px; }
+.roster-avatar { display: grid; place-items: center; flex: 0 0 23px; width: 23px; height: 23px; border: 1px solid var(--orca-muted-foreground, GrayText); border-radius: 50%; box-sizing: border-box; color: var(--orca-foreground, CanvasText); background: var(--orca-background, Canvas); font-size: 11px; line-height: 1; }
+.roster-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster-bot ul { margin: 0 0 5px 30px; padding-left: 14px; color: var(--orca-muted-foreground, GrayText); overflow-wrap: anywhere; }
+#bot-roster p { color: var(--orca-muted-foreground, GrayText); font-size: 11px; margin: 3px 0 0 8px; }
 #links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #links path { fill: none; stroke: var(--orca-accent-foreground, CanvasText); stroke-opacity: .23; stroke-dasharray: 2 5; }
 #links .active-link { stroke: var(--orca-primary, CanvasText); stroke-width: 2; stroke-opacity: .8; stroke-dasharray: none; }

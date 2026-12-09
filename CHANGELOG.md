@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.1.7] — 2026-12-09
+
+- Add a Windows local read-only Bot/chat directory using fixed public Orca CLI commands, with neutral initial badges and expandable Home and chat titles. Bot live status, avatars, exact navigation and ownership connections are unavailable.
+- Update the cover, screenshots and bilingual README using a real panel with simulated data.
+
 ## [0.1.6] — 2026-12-09
 
 - Add directory cover and screenshots with illustrative session data, bilingual documentation, and links explaining the independent Plus edition.

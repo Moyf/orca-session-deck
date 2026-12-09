@@ -6,11 +6,13 @@
 
 在 Orca 右侧边栏查看会话状态灯，并在状态栏查看数量。需要 Windows 桌面版 Orca 1.4.297 或更高版本；插件从源码加载。
 
-![Session Deck 面板中的示例会话状态灯](assets/cover.png)
+![展示模拟 Bot 目录和会话状态灯的 Session Deck 封面](assets/cover.png)
 
-![使用虚构数据展示的会话状态灯](assets/sessions.png)
+![使用模拟数据展示的 Bot 目录和会话状态灯](assets/banner.png)
 
-![使用虚构数据展示的面板设置与筛选](assets/settings.png)
+![展示 Bot 首字母和模拟会话状态灯的紧凑面板](assets/sessions.png)
+
+![展示展开的 Bot 目录和模拟会话状态灯的窄面板](assets/settings.png)
 
 ## 安装与使用
 
@@ -26,6 +28,7 @@ orca plugin install Moyf/orca-session-deck --json
 - 面板运行期间观察到工作中或等待中的会话完成时，会显示绿色「待我查看」提醒。这是插件自己的内存提醒，不是 Orca 的未读状态；重启不会补记已经完成的会话。可在 **Needs review** 中选择并手动标记已查看。
 - 点击终端灯时，Orca 确认后聚焦对应终端。点击聊天灯只请求打开其工作区，仍需在 Orca 中选择聊天；打开工作区不会清除提醒，也不会标记已读。
 - 可按名称搜索，按状态和时间筛选，切换布局及排序。可验证的本地聊天时间戳可用于时间排序；未知值排在最后。**Details** 显示覆盖范围与警告。
+- **Bot sessions** 用中性圆形首字母展示本机 Bot；展开后可查看未关闭的 Home 和其他聊天。这些是目录条目，不代表实时状态，也不提供跳转或声称它们创建了某个工作会话。
 - Host API 未提供完整的已保存 Bot/聊天清单、当前聊天标签、逐轮未读状态或已验证的 Bot 与工作会话连线。目录版不会猜测这些信息。
 
 ## 选择版本
@@ -43,6 +46,8 @@ orca plugin install Moyf/orca-session-deck-plus@v0.1.0
 ## 权限与隐私
 
 插件使用 `trusted-worker`、`workspace:read`、`agent:read`、`workspace:write` 和 `settings:own`。会话清单、状态和导航使用 Orca 公开 Host API；仅在用户点击后打开工作区或聚焦终端。不查找私有运行时凭据，不连接私有传输，不发送聊天输入，不修改 Orca 已读标记。显示偏好保存在面板本地存储中，没有遥测。
+
+**本机 Bot 目录：**工作进程仅调用固定的只读命令 `bot list --environment local --json` 和 `bot chats --bot <稳定 UUID> --environment local --json`，不经 shell。CLI 只从运行中的 Windows Orca 安装位置确定，并使用 Orca 提供的配置目录；无法确定时不显示目录。命令设有超时和数量上限，重复刷新合并，失败后退避。Orca 的聊天响应包含最近问答正文，插件仅在执行边界解析响应，不记录或保存正文，只把 Bot 名称、未关闭聊天标题和 Home 标记传给面板。目录不提供实时状态、精确导航、头像或已验证的工作会话连线。
 
 **只读时间戳例外：**为支持按最后消息或创建时间排序，插件以只读方式打开 Orca 提供的配置目录内的 `agent-session-domain.db`，仅查询 Host API 已列出的本地聊天的时间戳，不导出消息正文或查询远程聊天。配置、数据库、结构或身份无法验证时，时间戳保持不可用。详见[目录审核者的例外说明](https://github.com/Moyf/orca-session-deck/issues/1#issuecomment-7521137022)。
 

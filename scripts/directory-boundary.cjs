@@ -4,14 +4,14 @@ const { posix: path } = require('node:path');
 const metadata = [
   '.gitattributes', '.gitignore', '.github/workflows/directory-boundary.yml', 'CHANGELOG.md',
   'LICENSE', 'README.md', 'README.zh-CN.md', 'orca-plugin.json', 'shared-core.json', 'tsconfig.json',
-  'assets/cover.png', 'assets/sessions.png', 'assets/settings.png',
+  'assets/cover.png', 'assets/sessions.png', 'assets/settings.png', 'assets/banner.png',
   'scripts/directory-boundary.cjs', 'scripts/dots-smoke.cjs', 'tests/directory-boundary.test.cjs',
-  'tests/timestamp-fixture.cjs', 'tests/timestamp-fixture.d.cts', 'tests/timestamps.test.cjs',
+  'tests/timestamp-fixture.cjs', 'tests/timestamp-fixture.d.cts', 'tests/timestamps.test.cjs', 'tests/bot-roster.test.cjs',
 ];
-const runtime = ['src/worker.ts', 'src/directory-adapter.ts', 'src/session-timestamps.cjs', 'src/session-timestamps.d.cts'];
+const runtime = ['src/worker.ts', 'src/directory-adapter.ts', 'src/session-timestamps.cjs', 'src/session-timestamps.d.cts', 'src/bot-roster.cjs', 'src/bot-roster.d.cts'];
 const ui = ['src/panel.tsx'];
 const tests = ['bot-layout', 'inactive-bots', 'inventory-view', 'light-visuals', 'worker'].map(n => 'src/'+n+'.test.ts').concat('src/panel.test.tsx', 'src/panel.check.ts');
-const publicModules = new Set(['orca', 'orca/worker', 'node:path', 'node:sqlite']);
+const publicModules = new Set(['orca', 'orca/worker', 'node:path', 'node:sqlite', 'node:child_process', 'node:os']);
 const expectedGrants = ['agent:read', 'settings:own', 'workspace:read', 'workspace:write'];
 const json = (files, name) => JSON.parse(files.get(name));
 function verify(files) {
@@ -37,7 +37,9 @@ function verify(files) {
     // or supported platform modules, and keep all SQLite access in the timestamp reader.
     for (const [, target] of src.matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\(\s*)["']([^"']+)["']/g)) {
       if (!target.startsWith('.')) {
-        if (!publicModules.has(target) || (target.startsWith('node:') && name !== 'src/session-timestamps.cjs'))
+        if (!publicModules.has(target) || (target.startsWith('node:') &&
+          !(name === 'src/session-timestamps.cjs' && ['node:path','node:sqlite'].includes(target)) &&
+          !(name === 'src/bot-roster.cjs' && ['node:path','node:os','node:child_process'].includes(target))))
           throw new Error('Unexpected module '+target+' in '+name);
       } else {
         const base = path.normalize(path.join(path.dirname(name), target));

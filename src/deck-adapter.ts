@@ -1,7 +1,7 @@
 import type { OrcaWorkerApi } from "orca/worker";
 import type { Navigation, Session, Snapshot } from "./protocol";
 
-export type Inventory = Pick<Snapshot, "sessions" | "focusedWorkspaceId" | "warnings" | "coverage" | "relations">;
+export type Inventory = Pick<Snapshot, "sessions" | "focusedWorkspaceId" | "warnings" | "coverage" | "relations" | "botRoster">;
 export type Outcomes = ReadonlyMap<string, { at: number; outcome?: string }>;
 /** A release chooses its adapter statically. The UI never grants extra capabilities. */
 export interface DeckAdapter {

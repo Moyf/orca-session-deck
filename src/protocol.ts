@@ -46,6 +46,8 @@ export type Snapshot = {
   warnings: string[];
   error: string | null;
   relations?: Relation[];
+  /** Read-only CLI directory entries, not live session or navigation claims. */
+  botRoster?: { name: string; chats: { title: string; home: boolean }[] }[];
   coverage?: { workspaces: number; agentRows: number; missing: number; remote: number; ambiguous: number; noTab: number; unreadUnknown: number; botHomes: number; botRows: number; openChatTabs: number; tabOnly?: number };
 };
 export type Navigation = { ok: boolean; exact: boolean; message: string };
