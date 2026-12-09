@@ -2,6 +2,8 @@
 
 ## [0.1.6] — 2026-12-09
 
+- Add directory cover and screenshots with illustrative session data, bilingual documentation, and links explaining the independent Plus edition.
+
 - Split the shared panel and worker from the catalog adapter. Git-tree isolation checks preserve the plugin ID and capability grants.
 - A newly completed, uniquely matched turn observed while the worker is running can breathe green as a Session Deck reminder. Mark that specific turn reviewed explicitly, or focus its exact session; a workspace-only request never acknowledges it.
 

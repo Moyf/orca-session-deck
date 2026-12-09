@@ -1,5 +1,16 @@
 # Session Deck for Orca
 
+[简体中文](README.zh-CN.md) · [Orca plugin directory](https://orca.dev/plugins/moyf/orca-session-deck) · [Session Deck Plus](https://github.com/Moyf/orca-session-deck-plus)
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Orca 1.4.297+](https://img.shields.io/badge/Orca-1.4.297%2B-4169e1)](https://orca.dev/plugins/moyf/orca-session-deck) [![GitHub release](https://img.shields.io/github/v/release/Moyf/orca-session-deck)](https://github.com/Moyf/orca-session-deck/releases)
+
+![Session Deck panel with example session lights](assets/cover.png)
+
+![Session lights in the panel using illustrative data](assets/sessions.png)
+
+![Panel settings and filters using illustrative data](assets/settings.png)
+
+
 Live session lights in Orca’s right sidebar, with a count in the status bar. Requires Windows desktop Orca 1.4.297 or newer. Orca loads the plugin from source without a build step.
 
 ## Load and use
@@ -15,6 +26,18 @@ Enable the plugin and approve the capabilities below. Click the status item to t
 - **Click a light:** a terminal light focuses that exact terminal when Orca confirms it. A chat light requests opening its workspace; select the chat there. Session Deck does not claim exact chat navigation or mark any session read, even on a successful click. A failed or cancelled click does not acknowledge a turn or retry the action.
 - **Display:** search by name; filter by state and completion window; choose Flow or Equal columns; sort by Orca’s inventory order or name. **Last message** and **Creation time** are available when the corresponding timestamp can be matched to a visible local chat; unknown values sort last. **Details** shows inventory warnings, including partial counts.
 - **Coverage:** the Host API does not expose the entire saved Bot/chat inventory, active chat tab, per-turn unread marks, or verified Bot-to-worker connections. This version does not infer those values. Unread is unknown, so lights do not flash or dim based on a guessed read state.
+
+## Choose an edition
+
+The directory edition uses the published Host API for inventory and navigation: a chat light opens its workspace, where you select the chat. [Session Deck Plus](https://github.com/Moyf/orca-session-deck-plus) is a separately maintained manual-install edition for people who want locally resolved custom titles and Bot chat focus requests when identity can be verified. It does not claim the target tab is selected merely because Orca accepted a request; the review reminder remains until manually acknowledged.
+
+The two editions have separate plugin IDs and releases. Install the directory edition from [its Orca page](https://orca.dev/plugins/moyf/orca-session-deck); install the Plus prerelease after reviewing its [source and instructions](https://github.com/Moyf/orca-session-deck-plus):
+
+```powershell
+orca plugin install Moyf/orca-session-deck-plus@v0.1.0
+```
+
+Enable only one if you prefer a single sidebar and status item. Plus is not submitted to the plugin directory.
 
 ## Permissions and privacy
 

@@ -3,7 +3,8 @@ const { execFileSync } = require('node:child_process');
 const { posix: path } = require('node:path');
 const metadata = [
   '.gitattributes', '.gitignore', '.github/workflows/directory-boundary.yml', 'CHANGELOG.md',
-  'LICENSE', 'README.md', 'orca-plugin.json', 'shared-core.json', 'tsconfig.json',
+  'LICENSE', 'README.md', 'README.zh-CN.md', 'orca-plugin.json', 'shared-core.json', 'tsconfig.json',
+  'assets/cover.png', 'assets/sessions.png', 'assets/settings.png',
   'scripts/directory-boundary.cjs', 'scripts/dots-smoke.cjs', 'tests/directory-boundary.test.cjs',
   'tests/timestamp-fixture.cjs', 'tests/timestamp-fixture.d.cts', 'tests/timestamps.test.cjs',
 ];

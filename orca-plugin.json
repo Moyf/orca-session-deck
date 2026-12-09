@@ -79,5 +79,21 @@
       "kind": "settings:own"
     }
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Session Deck panel showing sample session status lights."
+  },
+  "screenshots": [
+    {
+      "path": "assets/sessions.png",
+      "alt": "Session Deck showing sample sessions with colored status lights.",
+      "caption": "See session status at a glance."
+    },
+    {
+      "path": "assets/settings.png",
+      "alt": "Session Deck settings showing layout, sorting, state and time filters.",
+      "caption": "Adjust layout and filters."
+    }
+  ]
 }
