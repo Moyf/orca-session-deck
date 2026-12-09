@@ -366,7 +366,41 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
       window.callbacks.forEach(fn => fn(window.fixture));
     });
     assert.equal(await page.locator('#sort').inputValue(), 'created');
+    // A local reminder is not native unread. Replacing the turn invalidates a selected acknowledgment.
+    await page.evaluate(() => {
+      const request = window.orca.plugin.request;
+      window.orca.plugin.request = async (name, input, options) => {
+        if (name !== 'deck.ack') return request(name,input,options);
+        window.lastAck = input;
+        const row = window.fixture.sessions.find(r => r.id === input.id && r.reviewTurn === input.reviewTurn);
+        if (row) { delete row.reviewTurn; delete row.needsReview; }
+        window.callbacks.forEach(fn => fn(window.fixture));
+        return { acknowledged: !!row };
+      };
+      Object.assign(window.fixture.sessions[0], { status: 'done', stateChangedAt: Date.now(), needsReview: true, reviewTurn: 42, navigation:'bot' });
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    const mark = page.getByRole('button', {name:'Mark reviewed'});
+    await page.locator('[data-id="host-chat"]').hover();
+    assert.match(await page.locator('#tooltip').textContent(), /Needs your review \(Session Deck\)[\s\S]*focus this Bot chat/);
+    assert.equal(await page.locator('[data-id="host-chat"]').getAttribute('data-unread'),'unknown');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.equal((await visual('host-chat')).animation, 'breathe-unread');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal((await visual('host-chat')).animation, 'none');
+    assert.equal(await mark.isDisabled(), true);
+    await page.locator('#review-target').selectOption({ index: 1 });
+    await page.evaluate(() => {
+      window.fixture.sessions[0].reviewTurn = 43;
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await mark.isDisabled(), true);
+    await page.locator('#review-target').selectOption({ index: 1 });
+    await mark.click();
+    assert.deepEqual(await page.evaluate(() => window.lastAck), { id:'host-chat', reviewTurn:43 });
+    await page.locator('#review-actions').waitFor({state:'hidden'});
+    assert.equal((await visual('host-chat')).animation, 'none');
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters', 'local-date-sorts-and-fallback'], errors: 0 }));
+    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters', 'local-date-sorts-and-fallback','pending-is-not-native-unread','mark-specific-observed-turn','verified-bot-tooltip','reduced-motion-reminder'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

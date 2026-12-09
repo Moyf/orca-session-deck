@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.6] — 2026-12-09
+
+- Split the shared panel and worker from the catalog adapter. Git-tree isolation checks preserve the plugin ID and capability grants.
+- A newly completed, uniquely matched turn observed while the worker is running can breathe green as a Session Deck reminder. Mark that specific turn reviewed explicitly, or focus its exact session; a workspace-only request never acknowledges it.
+
 ## [0.1.5] — 2026-12-09
 
 - Restore Last message and Creation time sorting for verifiably matched local chats through the reviewer-approved read-only timestamp lookup. No private runtime transport, conversation content, or read/unread mutation.

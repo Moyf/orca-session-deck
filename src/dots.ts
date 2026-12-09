@@ -21,6 +21,40 @@ const notice = element("notice", "p");
 const feedback = element("feedback", "p");
 const filters = element("filters", "form");
 const settingsToggle = element("settings-toggle", "button");
+const reviewActions = element("review-actions", "div");
+const reviewTarget = element("review-target", "select");
+const acknowledge = element("acknowledge", "button");
+let reviewChoices = new Map<string, { id: string; reviewTurn: number }>();
+function updateReviewActions(rows: readonly Session[]) {
+  const pending = rows.filter(row => row.needsReview === true && row.reviewTurn !== undefined && row.status === "done");
+  reviewActions.hidden = !pending.length;
+  const choices = new Map<string, { id: string; reviewTurn: number }>();
+  const options: [string, string][] = [[`Needs review (${pending.length}): choose a session`, ""]];
+  for (const row of pending) {
+    const entry = { id: row.id, reviewTurn: row.reviewTurn! };
+    const key = JSON.stringify([entry.id, entry.reviewTurn]);
+    choices.set(key, entry);
+    options.push([`${row.workspace} · ${row.title}`, key]);
+  }
+  const previous = reviewTarget.value;
+  // Keep keyboard selection intact through status and layout refreshes.
+  if (options.length !== reviewTarget.options.length || options.some(([label, key], i) =>
+    reviewTarget.options[i]?.value !== key || reviewTarget.options[i]?.text !== label)) {
+    reviewTarget.replaceChildren(...options.map(([label, key]) => new Option(label, key)));
+    reviewTarget.value = choices.has(previous) ? previous : "";
+  }
+  reviewChoices = choices;
+  acknowledge.disabled = !choices.has(reviewTarget.value);
+}
+reviewTarget.addEventListener("change", () => { acknowledge.disabled = !reviewChoices.has(reviewTarget.value); });
+acknowledge.addEventListener("click", async () => {
+  const target = reviewChoices.get(reviewTarget.value);
+  if (!target) return;
+  acknowledge.disabled = true;
+  try { await orca.plugin.request("deck.ack", target); }
+  catch { /* Re-read before offering acknowledgment again; never clear optimistically. */ }
+  if (!panelClosed) void readDeck(false);
+});
 const settingsOptions = element("settings-options", "div");
 const sessionScroll = element("session-scroll", "div");
 const search = element("search", "input");
@@ -111,10 +145,10 @@ function showTooltip(light: Light) {
   const { row, button } = light;
   const context = row.botHome && row.botName ? row.botName : row.branch?.replace(/^(refs\/heads\/|refs\/remotes\/)/, "") || row.workspace;
   const action = row.status === "offline" ? "Session is offline" : row.terminalId
-    ? "Click to focus this terminal" : snapshot?.hostApiOnly ? "Click to open the workspace; select the chat in Orca"
+    ? "Click to focus this terminal" : row.navigation === "bot" ? "Click to focus this Bot chat" : snapshot?.hostApiOnly || row.navigation === "workspace" ? "Click to open the workspace; select the chat in Orca"
     : row.tabId ? "Click to activate this tab" : "Tab activation unavailable";
   const unread = row.unread === true ? "Unread" : row.unread === false ? "Read" : "Unread state unknown";
-  tooltip.textContent = `[${context}] ${row.title}\n${statusLabel[row.status]} / ${unread}\n${action}`;
+  tooltip.textContent = `[${context}] ${row.title}\n${statusLabel[row.status]} / ${unread}${row.needsReview ? " · Needs your review (Session Deck)" : ""}\n${action}`;
   tooltip.hidden = false;
   const box = button.getBoundingClientRect();
   const left = Math.max(4, Math.min(box.left, innerWidth - tooltip.offsetWidth - 4));
@@ -169,7 +203,7 @@ async function open(light: Light) {
   clearTimeout(feedbackTimer);
   feedback.hidden = true;
   try {
-    const result = await orca.plugin.request("deck.open", { id: row.id }, { signal: request.controller.signal, timeoutMs: 30000 });
+    const result = await orca.plugin.request("deck.open", { id: row.id, reviewTurn: row.reviewTurn }, { signal: request.controller.signal, timeoutMs: 30000 });
     if (pendingOpen !== request || panelClosed) return;
     feedback.textContent = result.message;
     feedback.dataset.failed = String(!result.ok);
@@ -234,6 +268,7 @@ function render() {
   // Remember default positions independently of the selected sort.
   for (const row of matching) if (!existingOrder.has(row.id)) existingOrder.set(row.id, existingOrder.size);
   const rows = [...sortSessions(visibleBots, sort.value, existingOrder), ...sortSessions(regular, sort.value, existingOrder)].slice(0, 150);
+  updateReviewActions(rows); // Same search/filter and 150-row cap as the visible lights.
   const botIds = new Set(group.bots.map(row => row.id));
   botsSection.hidden = !visibleBots.length;
   const ids = new Set(rows.map(row => row.id));
@@ -278,8 +313,9 @@ function render() {
     light.button.classList.toggle("bot-home-chat", isBot && row.botHomeChat === true && !!row.botName);
     light.button.dataset.state = row.status;
     light.button.dataset.unread = row.unread === true ? "true" : row.unread === false ? "false" : "unknown";
+    light.button.dataset.needsReview = String(row.needsReview === true);
     light.button.dataset.id = row.id;
-    light.button.setAttribute("aria-label", `${lightTitle(row)} — ${statusLabel[row.status]}${row.unread === true ? " · Unread" : row.unread === false ? " · Read" : " · Unread unknown"}`);
+    light.button.setAttribute("aria-label", `${lightTitle(row)} — ${statusLabel[row.status]}${row.unread === true ? " · Unread" : row.unread === false ? " · Read" : " · Unread unknown"}${row.needsReview ? " · Needs your review (Session Deck)" : ""}`);
     if (row.status === "offline") light.button.setAttribute("aria-disabled", "true");
     else light.button.removeAttribute("aria-disabled");
   }

@@ -28,6 +28,11 @@ export type Session = {
   /** True only after canonical Bot home-root and current-pane verification. */
   botHomeChat?: boolean;
   unread?: boolean | null;
+  /** Local reminder for an observed completed turn, never an Orca read receipt. */
+  needsReview?: boolean;
+  reviewTurn?: number;
+  /** Optional stronger per-row route only when the adapter verified a Bot target. */
+  navigation?: "bot" | "workspace";
   parentPaneKey?: string | null;
   tabOnly?: boolean;
 };
@@ -47,8 +52,9 @@ export type Navigation = { ok: boolean; exact: boolean; message: string };
 declare module "orca" {
   interface PluginRequests {
     "deck.get": { input: { refresh?: boolean }; output: Snapshot };
+    "deck.ack": { input: { id: string; reviewTurn: number }; output: { acknowledged: boolean } };
     "deck.active": { input: Record<string, never>; output: { id: string | null } };
-    "deck.open": { input: { id: string }; output: Navigation };
+    "deck.open": { input: { id: string; reviewTurn?: number }; output: Navigation };
   }
   interface PluginPanelEvents {
     "deck.changed": Snapshot;

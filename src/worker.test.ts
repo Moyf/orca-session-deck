@@ -290,3 +290,84 @@ test("local timestamp exception projects dates only for official, matching nonte
     } finally { await worker.deactivate(); }
   });
 });
+
+test("observed completion reminders are local, per turn, and never seeded from inventory", async () => {
+  const done = (at: number) => ({ ...chat, state: "done", stateStartedAt: at });
+  const host = mockHost({ capabilities, results: { ...base, "agents.list": { agents: [done(100)] } } });
+  const worker = await mountWorker(main, { host, events });
+  const emit = (state: "working" | "done", at: number) => worker.emit("agent.status.changed", {
+    workspaceId: workspace.id, workspaceListId: workspace.id, paneKey: "chat-one:leaf",
+    sessionId: chat.sessionId, state, receivedAt: at, mainAgent: { state, stateStartedAt: at },
+  });
+  const current = async () => (await worker.request("deck.get", {})).sessions[0];
+  try {
+    const initial = await current();
+    assert.equal(!!initial.needsReview, false);
+    await emit("done", 100); // duplicate/replay does not turn old inventory into reminders
+    assert.equal(!!(await current()).needsReview, false);
+    await emit("working", 200);
+    await emit("done", 300);
+    host.respond("agents.list", { agents: [done(300)] });
+    const pending = await current();
+    assert.equal(pending.needsReview, true);
+    assert.equal(pending.reviewTurn, 300);
+    assert.equal(pending.unread, undefined);
+    assert.equal((await worker.request("deck.open", { id: pending.id, reviewTurn: 300 })).exact, false);
+    assert.equal((await current()).needsReview, true);
+    host.respond("agents.list", () => { throw hostError("unavailable"); });
+    const offline = (await worker.request("deck.get", { refresh: true })).sessions[0];
+    assert.equal(offline.status, "offline");
+    assert.equal((await worker.request("deck.ack", { id: pending.id, reviewTurn: 300 })).acknowledged, false);
+    host.respond("agents.list", { agents: [done(300)] });
+    assert.equal((await worker.request("deck.get", { refresh: true })).sessions[0].needsReview, true);
+    await emit("working", 400);
+    await emit("done", 500);
+    await emit("done", 300);
+    assert.equal((await worker.request("deck.ack", { id: pending.id, reviewTurn: 300 })).acknowledged, false);
+    assert.equal((await current()).reviewTurn, 500);
+    assert.equal((await worker.request("deck.ack", { id: pending.id, reviewTurn: 500 })).acknowledged, true);
+    await emit("done", 500);
+    assert.equal(!!(await current()).needsReview, false);
+    assert.equal((await current()).unread, undefined);
+  } finally { await worker.deactivate(); }
+});
+
+test("a newer completion survives an exact navigation for the previous turn", async () => {
+  let finish: (() => void) | undefined;
+  let started: () => void = () => {};
+  const waiting = new Promise<void>(resolve => { started = resolve; });
+  const host = mockHost({ capabilities, results: { ...base, "agents.list": { agents: [terminal] },
+    "terminal.focus": () => new Promise(resolve => { finish=()=>resolve({ focused:true }); started(); }) } });
+  const worker = await mountWorker(main, { host, events });
+  const emit = (state: "working" | "done", at: number) => worker.emit("agent.status.changed", {
+    workspaceId: workspace.id, workspaceListId: workspace.id, paneKey: "term:leaf", terminalId: terminal.terminalId,
+    sessionId: terminal.sessionId, state, receivedAt: at, mainAgent: { state, stateStartedAt: at },
+  });
+  const current = async () => (await worker.request("deck.get", {})).sessions[0];
+  try {
+    const id = (await current()).id;
+    await emit("done", 200);
+    host.respond("agents.list", { agents: [{ ...terminal, state: "done", stateStartedAt: 200 }] });
+    const first = worker.request("deck.open", { id, reviewTurn: 200 });
+    await waiting;
+    // The SDK waits for *all* host calls on each emit. Queue the later events
+    // while focus is held, wait for their visible snapshot, then release the host.
+    const later = [emit("working", 300), emit("done", 400)];
+    for (let n = 0; n < 100 && !worker.posts.some(p => p.event === "deck.changed" &&
+      (p.payload as { sessions: Session[] }).sessions.some(r => r.reviewTurn === 400)); n++)
+      await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(worker.posts.some(p => (p.payload as { sessions: Session[] }).sessions.some(r => r.reviewTurn === 400)), true);
+    finish!();
+    await Promise.all(later);
+    assert.equal((await first).exact, true);
+    assert.equal((await current()).reviewTurn, 400);
+    host.respond("agents.list", { agents: [{ ...terminal, state: "done", stateStartedAt: 400 }] });
+    host.respond("terminal.focus", { focused: false });
+    assert.equal((await worker.request("deck.open", { id, reviewTurn: 400 })).ok, false);
+    assert.equal((await current()).needsReview, true);
+    host.respond("terminal.focus", { focused: true });
+    assert.equal((await worker.request("deck.open", { id, reviewTurn: 400 })).exact, true);
+    assert.equal(!!(await current()).needsReview, false);
+    assert.equal((await current()).unread, undefined);
+  } finally { finish?.(); await worker.deactivate(); }
+});

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "session-deck",
   "name": "Session Deck",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "See live agent session lights and status-bar counts. Focus terminal sessions or open the workspace for a chat. Windows desktop.",
   "repository": "https://github.com/Moyf/orca-session-deck",
   "engines": {

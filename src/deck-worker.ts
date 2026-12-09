@@ -1,5 +1,5 @@
 import type { OrcaWorkerApi } from "orca/worker";
-import type { Navigation, Snapshot } from "./protocol";
+import type { Navigation, Session, Snapshot } from "./protocol";
 import { counts, statusOf } from "./model";
 import { deckErrorCode, type CreateDeckAdapter } from "./deck-adapter";
 
@@ -24,6 +24,23 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       return run;
     };
     const outcomes = new Map<string, { at: number; outcome?: string }>();
+    // Ephemeral, per-worker markers keyed by a stable row and an observed turn. Never
+    // seed from a completed inventory row or write host read/unread markers.
+    const pending = new Map<string, number>();
+    function withReview(row: Session): Session {
+      const turn = pending.get(row.id);
+      const marked = turn !== undefined && row.status === "done" && row.stateChangedAt === turn;
+      if (!marked && !row.needsReview && row.reviewTurn === undefined) return row;
+      return { ...row, needsReview: marked, reviewTurn: marked ? turn : undefined };
+    }
+    function acknowledge(id: string, turn: number | undefined): boolean {
+      if (disposed || snapshot.error || turn === undefined || pending.get(id) !== turn) return false;
+      const row = snapshot.sessions.find(item => item.id === id);
+      if (!row?.needsReview || row.reviewTurn !== turn) return false;
+      pending.delete(id);
+      snapshot = { ...snapshot, sessions: snapshot.sessions.map(item => item.id === id ? withReview(item) : item) };
+      return true;
+    }
     const subscriptions: { dispose(): void }[] = [];
     async function updateStatusBar() {
       const visible = orca.grantedCapabilities.includes("settings:own")
@@ -46,7 +63,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
                 : c.working
                   ? "accent"
                   : "neutral",
-          tooltip: "Session Deck — Orca state, not a review queue; toggle the right sidebar",
+          tooltip: "Session Deck — Orca session counts; toggle the right sidebar",
           visible,
         });
       } catch {
@@ -62,13 +79,22 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
     async function refresh(): Promise<Snapshot> {
       try {
         const inventory = await adapter.inventory(snapshot, outcomes);
-        const ids = new Set(inventory.sessions.map(row => row.id));
-        for (const id of outcomes.keys()) if (!ids.has(id)) outcomes.delete(id);
-        snapshot = { ...inventory, hostApiOnly: adapter.hostApiOnly, checkedAt: Date.now(), error: null };
+        const rowsById = new Map(inventory.sessions.map(row => [row.id, row]));
+        for (const id of outcomes.keys()) if (!rowsById.has(id)) outcomes.delete(id);
+        for (const [id, turn] of pending) {
+          const row = rowsById.get(id);
+          // A failed/partial read is not an acknowledgement. Reconnect can show the
+          // same turn again, never create marks from an inventory or transfer to a new turn.
+          if (!row ? !inventory.warnings.length : row.status !== "offline" &&
+              (row.stateChangedAt > turn || (row.stateChangedAt === turn && row.status !== "done")))
+            pending.delete(id);
+        }
+        snapshot = { ...inventory, sessions: inventory.sessions.map(withReview),
+          hostApiOnly: adapter.hostApiOnly, checkedAt: Date.now(), error: null };
       } catch (error) {
         snapshot = {
           ...snapshot,
-          sessions: snapshot.sessions.map((row) => ({ ...row, createdAt: undefined, lastMessageAt: undefined, status: "offline" })),
+          sessions: snapshot.sessions.map((row) => ({ ...row, needsReview: false, reviewTurn: undefined, createdAt: undefined, lastMessageAt: undefined, status: "offline" })),
           error: `Session inventory unavailable (${deckErrorCode(error)}). Refresh to retry.`,
         };
       }
@@ -88,7 +114,12 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
         return { id: null };
       }
     });
-    orca.panels.handle("deck.open", async ({ id }, { signal }): Promise<Navigation> => {
+    orca.panels.handle("deck.ack", ({ id, reviewTurn }) => serial(async () => {
+      const acknowledged = acknowledge(id, reviewTurn);
+      if (acknowledged) await publish();
+      return { acknowledged };
+    }));
+    orca.panels.handle("deck.open", async ({ id, reviewTurn }, { signal }): Promise<Navigation> => {
       if (opening?.id === id)
         return {
           ok: false,
@@ -116,6 +147,13 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
         const result = await adapter.open(row, navigationSignal);
         if (navigationSignal.aborted || disposed)
           return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
+        if (result.ok && result.exact && reviewTurn !== undefined && row.reviewTurn === reviewTurn) {
+          await serial(async () => {
+            if (!navigationSignal.aborted && acknowledge(id, reviewTurn)) await publish();
+          });
+          if (navigationSignal.aborted || disposed)
+            return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
+        }
         return result;
       } catch (error) {
         return {
@@ -147,17 +185,23 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
           }
           const row = matches[0];
           const at = event.mainAgent?.stateStartedAt || event.receivedAt;
-          if (at < row.stateChangedAt) return;
+          const priorEvent = outcomes.get(row.id);
+          if (at < row.stateChangedAt || (priorEvent && priorEvent.at > at)) return;
+          const status = statusOf(event.state, event.mainAgent?.outcome);
+          const sourceWorkspace = event.workspaceListId || event.workspaceId;
+          if (status === "done" && (row.status === "working" || row.status === "waiting") &&
+              !snapshot.error && sourceWorkspace === row.workspaceId && at > row.stateChangedAt &&
+              (!priorEvent || priorEvent.at < at) && Number.isSafeInteger(at) && at > 0) {
+            pending.set(row.id, at);
+          } else if (status !== "done") {
+            pending.delete(row.id);
+          }
           outcomes.set(row.id, { at, outcome: event.mainAgent?.outcome });
           snapshot = {
             ...snapshot,
             sessions: snapshot.sessions.map((candidate) =>
               candidate.id === row.id
-                ? {
-                    ...candidate,
-                    status: statusOf(event.state, event.mainAgent?.outcome),
-                    stateChangedAt: at,
-                  }
+                ? withReview({ ...candidate, status, stateChangedAt: at })
                 : candidate,
             ),
           };

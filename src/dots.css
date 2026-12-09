@@ -31,6 +31,10 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
 #filters select, #filters input { max-width: 100%; }
 #filters input[type="search"] { box-sizing: border-box; width: 100%; min-width: 0; }
 #filters input[type="search"], #filters select { min-height: 24px; padding: 2px 6px; border: 1px solid var(--orca-input, GrayText); border-radius: 4px; color: inherit; background: var(--orca-background, Canvas); font: inherit; }
+#review-actions { display: flex; flex-shrink: 0; gap: 4px; align-items: center; margin: 4px 0; font-size: 12px; }
+#review-target { min-width: 0; flex: 1; }
+#review-actions button, #review-actions select { color: inherit; background: var(--orca-background, Canvas); font: inherit; border: 1px solid var(--orca-input, GrayText); border-radius: 4px; padding: 3px 5px; }
+#review-actions button:disabled { opacity: .5; cursor: default; }
 #board { position: relative; }
 #session-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 0 4px; }
 #links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -80,6 +84,7 @@ header:has(#refresh[data-state="failed"]) #refresh-status { color: var(--orca-de
 .light-button:hover .lamp, .light-button:focus-visible .lamp { outline: 2px solid var(--orca-foreground, CanvasText); outline-offset: 2px; }
 .light-button:focus:not(:focus-visible) { outline: none; }
 .light-button[data-state="working"] .lamp { animation: breathe 2.8s ease-in-out infinite; }
+.light-button[data-state="done"][data-needs-review="true"]:not([aria-busy="true"]) .lamp,
 .light-button:is([data-state="done"], [data-state="error"])[data-unread="true"]:not([aria-busy="true"]) .lamp { animation: breathe-unread 1.2s ease-in-out infinite; }
 .light-button:is([data-state="done"], [data-state="error"])[data-unread="false"] .lamp,
 .light-button:is([data-state="done"], [data-state="error"])[data-unread="false"] .session-name { opacity: .75; }
