@@ -17,6 +17,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       warnings: [],
       error: null,
     };
+    let lastGood: Snapshot | null = null;
     let queue: Promise<unknown> = Promise.resolve();
     const serial = <T>(fn: () => Promise<T>): Promise<T> => {
       const run = queue.then(fn, fn);
@@ -72,6 +73,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
     }
     async function publish() {
       if (disposed) return snapshot;
+      if (!snapshot.error && snapshot.complete !== false) lastGood = snapshot;
       await updateStatusBar();
       if (!disposed) orca.panels.post("deck.changed", snapshot);
       return snapshot;
@@ -91,6 +93,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
         }
         snapshot = { ...inventory, sessions: inventory.sessions.map(withReview),
           hostApiOnly: adapter.hostApiOnly, checkedAt: Date.now(), error: null };
+
       } catch (error) {
         snapshot = {
           ...snapshot,
@@ -100,10 +103,20 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       }
       return publish();
     }
+    let scheduledRefresh: Promise<Snapshot> | null = null;
+    function requestRefresh(): Promise<Snapshot> {
+      if (scheduledRefresh) return scheduledRefresh;
+      const pendingRefresh = serial(refresh);
+      scheduledRefresh = pendingRefresh;
+      void pendingRefresh.finally(() => { if (scheduledRefresh === pendingRefresh) scheduledRefresh = null; });
+      return pendingRefresh;
+    }
     let opening: { id: string; controller: AbortController } | null = null;
-    orca.panels.handle("deck.get", ({ refresh: force }) =>
-      serial(() => (force || !snapshot.checkedAt ? refresh() : Promise.resolve(snapshot))),
-    );
+    orca.panels.handle("deck.peek", () => lastGood);
+    orca.panels.handle("deck.get", ({ refresh: force }) => {
+      if ((force || !snapshot.checkedAt) && timer) { clearTimeout(timer); timer = null; }
+      return force || !snapshot.checkedAt ? requestRefresh() : serial(() => Promise.resolve(snapshot));
+    });
     orca.panels.handle("deck.active", async () => {
       if (disposed || snapshot.error || !adapter.active) return { id: null };
       const before = snapshot;
@@ -119,6 +132,10 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       if (acknowledged) await publish();
       return { acknowledged };
     }));
+    orca.panels.handle("deck.openBotChat", async ({ botId, chatId, home }, { signal }): Promise<Navigation> => {
+      if (disposed || !adapter.openBotChat || signal.aborted) return { ok: false, exact: false, message: "Bot chat unavailable." };
+      return adapter.openBotChat(botId, chatId, signal, home === true);
+    });
     orca.panels.handle("deck.open", async ({ id, reviewTurn }, { signal }): Promise<Navigation> => {
       if (opening?.id === id)
         return {
@@ -129,31 +146,33 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       opening?.controller.abort();
       const request = { id, controller: new AbortController() };
       opening = request;
+      const timeout = setTimeout(() => request.controller.abort(), 10000);
       const cancel = () => request.controller.abort();
       signal.addEventListener("abort", cancel, { once: true });
       if (signal.aborted) cancel();
       const navigationSignal = request.controller.signal;
       try {
-        const fresh = await serial(refresh);
-        const row = fresh.sessions.find((candidate) => candidate.id === id);
+        const fresh = snapshot;
+        const matches = fresh.sessions.filter((candidate) => candidate.id === id);
+        const row = matches.length === 1 ? matches[0] : null;
         if (navigationSignal.aborted || disposed)
           return { ok: false, exact: false, message: "Navigation cancelled before switching." };
-        if (!row || row.status === "offline" || fresh.error)
+        if (!row || row.status === "offline" || fresh.error || fresh.complete === false || !fresh.checkedAt || Date.now() - fresh.checkedAt > 120000)
           return {
             ok: false,
             exact: false,
             message: "Session is missing or offline. Refresh before retrying.",
           };
-        const result = await adapter.open(row, navigationSignal);
+        const stillValid = () => {
+          if (disposed || navigationSignal.aborted || snapshot.error || snapshot.complete === false || Date.now() - snapshot.checkedAt > 120000) return false;
+          const current = snapshot.sessions.filter(candidate => candidate.id === id);
+          return current.length === 1 && current[0].status !== "offline" && current[0].source === row.source && current[0].workspaceId === row.workspaceId && current[0].hostId === row.hostId && current[0].sessionId === row.sessionId && current[0].terminalId === row.terminalId;
+        };
+        const result = await adapter.open(row, navigationSignal, stillValid);
         if (navigationSignal.aborted || disposed)
           return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
-        if (result.ok && result.exact && reviewTurn !== undefined && row.reviewTurn === reviewTurn) {
-          await serial(async () => {
-            if (!navigationSignal.aborted && acknowledge(id, reviewTurn)) await publish();
-          });
-          if (navigationSignal.aborted || disposed)
-            return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
-        }
+        if (result.ok && result.exact && !scheduledRefresh && reviewTurn !== undefined && row.reviewTurn === reviewTurn &&
+            !navigationSignal.aborted && acknowledge(id, reviewTurn)) void publish();
         return result;
       } catch (error) {
         return {
@@ -162,6 +181,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
           message: `Navigation was not confirmed (${deckErrorCode(error)}); no request was repeated.`,
         };
       } finally {
+        clearTimeout(timeout);
         signal.removeEventListener("abort", cancel);
         if (opening === request) opening = null;
       }
@@ -174,6 +194,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
         serial(async () => {
           const matches = snapshot.sessions.filter(
             (row) =>
+              row.source !== "cli" &&
               (event.workspaceListId ? row.workspaceId === event.workspaceListId : true) &&
               (event.terminalId
                 ? row.terminalId === event.terminalId
@@ -216,10 +237,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
       timer = setTimeout(() => {
         timer = null;
         scheduled = true;
-        void serial(async () => {
-          scheduled = false;
-          if (!disposed) await refresh();
-        }).catch(() => orca.log("Session Deck reconciliation failed."));
+        void requestRefresh().catch(() => orca.log("Session Deck reconciliation failed.")).finally(() => { scheduled = false; });
       }, 300);
     }
     for (const event of ["workspace.changed", "workspace.created", "workspace.removed"] as const) {
@@ -228,6 +246,7 @@ export function createDeckWorker(createAdapter: CreateDeckAdapter) {
     if (orca.grantedCapabilities.includes("settings:own")) {
       subscriptions.push(orca.settings.onDidChange(({ key }) => {
         if (key === "showStatusBar") void serial(updateStatusBar);
+        if (key === "sessionSource") scheduleRefresh();
       }));
     }
     // Repair missed events/closed tabs. This is not a UI clock timer.

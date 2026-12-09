@@ -1,6 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.8] — 2026-12-09
+
+- Preserve Host session lights and enrich titles only with an exact, unique CLI identity.
+- Add an optional CLI working-chat light source with chat titles, uniquely matched supplementary task titles, Host terminal lights and a Host fallback.
+- Restore the last complete in-memory snapshot on reopen; clear it on a confirmed empty inventory.
+- Default the new source setting to CLI, preserving explicit settings; retain Host mode and terminal lights with warnings on fallback.
+- Open a uniquely verified Bot Home on click; remove the Bot chat list and review controls. Ordinary chat clicks request the workspace only.
 
 ## [0.1.7] — 2026-12-09
 

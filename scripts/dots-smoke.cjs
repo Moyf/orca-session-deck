@@ -26,7 +26,7 @@ let avatarFile = 'fixture.png';
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 (async () => {
   const bundle = await esbuild.build({ entryPoints: [join(root, 'dots.ts')], bundle: true, write: false, format: 'esm', platform: 'browser' });
-  const init = `window.fixture=${JSON.stringify(snapshot)};window.currentSession='parent';window.callbacks=[];window.requests=[];window.orca={plugin:{request:async(name)=>{window.requests.push(name);return name==='deck.active'?{id:window.currentSession}:name==='deck.open'?(window.fixture.hostApiOnly?{ok:true,exact:false,message:'Workspace open requested. Select the chat in Orca.'}:{ok:false,exact:false,message:'Fixture failed activation'}):window.fixture},on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
+  const init = `window.fixture=${JSON.stringify(snapshot)};window.currentSession='parent';window.callbacks=[];window.requests=[];window.cacheMode=location.search.slice(1);window.cached=window.cacheMode.startsWith('cold')?null:structuredClone(window.fixture);window.oldFixture=structuredClone(window.fixture);window.delayed=new Promise((resolve,reject)=>{window.resolveRefresh=(mode)=>mode==='fail'?reject(Error('offline')):resolve(mode==='empty'?{...window.fixture,sessions:[]}:mode==='stale'?window.oldFixture:window.fixture)});window.orca={settings:{get:async()=>"cli",set:async(_,v)=>{window.lastSource=v}},plugin:{request:async(name,data)=>{window.requests.push(name);if(name==='deck.openBotChat')window.lastBotRequest=data;return name==='deck.peek'?window.cached:name==='deck.get'&&window.cacheMode?window.delayed:name==='deck.active'?{id:window.currentSession}:name==='deck.open'?(window.fixture.hostApiOnly?{ok:true,exact:false,message:'Workspace open requested. Select the chat in Orca.'}:{ok:false,exact:false,message:'Fixture failed activation'}):window.fixture},on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
   const server = createServer((request, response) => {
     if (request.url === '/dots.ts') { response.setHeader('Content-Type', 'text/javascript'); response.end(bundle.outputFiles[0].text); }
     else if (request.url === '/dots.css') { response.setHeader('Content-Type', 'text/css'); response.end(readFileSync(join(root, 'dots.css'))); }
@@ -82,9 +82,12 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('[aria-current="true"]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#inventory-count').textContent(), '5 / 5 sessions');
     assert.deepEqual(await page.locator('#filters input, #filters select').evaluateAll(nodes => nodes.map(node => node.id)),
-      ['layout', 'sort', 'show-names', 'show-connections', 'state', 'completed',
+      ['session-source', 'layout', 'sort', 'show-names', 'show-connections', 'state', 'completed',
         'hide-inactive-bots', 'hide-paused-bots', 'hide-sleeping-workers', 'search']);
     const settingsBox = await page.locator('#settings-options').boundingBox();
+    assert.equal(await page.locator('#session-source').inputValue(), 'cli');
+    await page.locator('#session-source').selectOption('host');
+    assert.equal(await page.evaluate(() => window.lastSource), 'host');
     const searchBox = await page.locator('#search').boundingBox();
     assert.ok(settingsBox.y + settingsBox.height <= searchBox.y);
     assert.equal(await page.locator('#filters').evaluate(node => getComputedStyle(node).borderBottomWidth), '0px');
@@ -137,7 +140,7 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     const originalLamp = await page.locator('[data-id="parent"] .lamp').elementHandle();
     avatarFile = 'updated.png';
     await page.locator('#refresh').click();
-    await page.waitForFunction(() => document.querySelector('#refresh-status').textContent === 'Refreshed');
+    await page.waitForFunction(() => document.querySelector('#refresh').dataset.state === 'done');
     await page.waitForFunction(() => [...document.querySelectorAll('#bot-deck img')].every(image => image.getAttribute('src') === './avatars/updated.png' && image.complete && image.naturalWidth > 0));
     assert.equal(await originalLamp.evaluate(node => node === document.querySelector('[data-id="parent"] .lamp')), true);
     const counts = () => page.evaluate(() => ({ paths: document.querySelectorAll('#links path:not(.link-flow)').length,
@@ -228,11 +231,12 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
       const request = window.orca.plugin.request;
       window.opens = [];
       window.orca.plugin.request = (name, input, options) => name !== 'deck.open' ? request(name, input, options) :
-        new Promise(resolve => { window.opens.push({ id: input.id, options, resolve }); });
+        new Promise(resolve => { window.opens.push({ id: input.id, input, options, resolve }); });
     });
     await page.locator('[data-id="unread"]').click();
     await page.locator('[data-id="unread"]').click();
     assert.equal(await page.evaluate(() => window.opens.length), 1);
+    assert.equal(await page.evaluate(() => Object.values(window.opens[0].input).every(v => v !== undefined)), true);
     await page.locator('[data-id="read"]').click();
     assert.deepEqual(await page.evaluate(() => window.opens.map(o => [o.id, o.options.signal.aborted])), [['unread', true], ['read', false]]);
     await page.evaluate(() => window.opens[1].resolve({ ok: true, exact: true, message: 'New target confirmed' }));
@@ -322,10 +326,10 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
       window.callbacks.forEach(fn => fn(window.fixture));
     });
     assert.equal(await page.locator('#notice').isVisible(), true);
-    assert.equal(await page.locator('#notice').textContent(), 'Fixture inventory offline');
+    assert.equal(await page.locator('#notice').textContent(), '状态未更新，显示上次结果。');
     assert.equal(await page.locator('#notice').getAttribute('data-error'), 'true');
     await page.locator('#refresh').click();
-    await page.waitForFunction(() => document.querySelector('#refresh-status').textContent === 'Refresh failed');
+    await page.waitForFunction(() => document.querySelector('#refresh-status').textContent === '状态未更新');
     await page.evaluate(() => {
       window.requests.length = 0;
       window.fixture = { hostApiOnly: true, checkedAt: Date.now(), focusedWorkspaceId: 'sample', warnings: [], error: null,
@@ -380,7 +384,6 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
       Object.assign(window.fixture.sessions[0], { status: 'done', stateChangedAt: Date.now(), needsReview: true, reviewTurn: 42, navigation:'bot' });
       window.callbacks.forEach(fn => fn(window.fixture));
     });
-    const mark = page.getByRole('button', {name:'Mark reviewed'});
     await page.locator('[data-id="host-chat"]').hover();
     assert.match(await page.locator('#tooltip').textContent(), /Needs your review \(Session Deck\)[\s\S]*focus this Bot chat/);
     assert.equal(await page.locator('[data-id="host-chat"]').getAttribute('data-unread'),'unknown');
@@ -388,23 +391,12 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal((await visual('host-chat')).animation, 'breathe-unread');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal((await visual('host-chat')).animation, 'none');
-    assert.equal(await mark.isDisabled(), true);
-    await page.locator('#review-target').selectOption({ index: 1 });
-    await page.evaluate(() => {
-      window.fixture.sessions[0].reviewTurn = 43;
-      window.callbacks.forEach(fn => fn(window.fixture));
-    });
-    assert.equal(await mark.isDisabled(), true);
-    await page.locator('#review-target').selectOption({ index: 1 });
-    await mark.click();
-    assert.deepEqual(await page.evaluate(() => window.lastAck), { id:'host-chat', reviewTurn:43 });
-    await page.locator('#review-actions').waitFor({state:'hidden'});
-    assert.equal((await visual('host-chat')).animation, 'none');
-    // Directory entries remain neutral, keyboard-expandable groups beside real session lights.
+    assert.equal(await page.locator('#review-actions, #review-target, #acknowledge').count(), 0);
+    // The compact Bot button requests a uniquely verified Home on activation.
     await page.evaluate(() => {
       window.fixture.botRoster = [
-        { name: '🧑‍💻 Example Bot with a deliberately long name', chats: [
-          { title: 'Home title', home: true }, { title: 'Side title', home: false },
+        { id: '11111111-1111-4111-8111-111111111111', name: '🧑‍💻 Example Bot with a deliberately long name', chats: [
+          { id: '22222222-2222-4222-8222-222222222222', title: 'Home title', home: true }, { id: '33333333-3333-4333-8333-333333333333', title: 'Side title', home: false },
         ] },
         { name: '', chats: [] },
       ];
@@ -413,18 +405,31 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal(await page.locator('#bot-roster').isVisible(), true);
     assert.equal(await page.locator('#bot-roster .roster-avatar').first().textContent(), '🧑‍💻');
     assert.equal(await page.locator('#bot-roster .roster-avatar').last().textContent(), '?');
-    assert.equal(await page.locator('#bot-roster .lamp, #bot-roster a, #bot-roster button').count(), 0);
-    const rosterSummary = page.locator('#bot-roster summary').first();
-    assert.match(await rosterSummary.getAttribute('aria-label'), /Bot .*2 chats, live status unavailable/);
-    await rosterSummary.focus();
+    assert.equal(await page.locator('#bot-roster .lamp, #bot-roster a').count(), 0);
+    assert.equal(await page.locator('#bot-roster .roster-home').count(), 2);
+    const rosterHome = page.locator('#bot-roster .roster-home').first();
+    assert.match(await rosterHome.getAttribute('aria-label'), /Open .* Home chat/);
+    assert.equal(await page.locator('#bot-roster .roster-home').last().isDisabled(), true);
+    await rosterHome.focus();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => {
+      const request = window.orca.plugin.request;
+      window.orca.plugin.request = (name, input, options) => name === 'deck.openBotChat'
+        ? new Promise(resolve => { window.finishBotOpen = resolve; window.lastBotRequest = input; window.requests.push(name); })
+        : request(name, input, options);
+    });
     await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), true);
-    assert.deepEqual(await page.locator('#bot-roster details').first().locator('li').allTextContents(), ['Home · Home title', 'Chat · Side title']);
-    await page.evaluate(() => window.callbacks.forEach(fn => fn(window.fixture)));
-    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), true);
-    assert.equal(await rosterSummary.evaluate(node => document.activeElement === node), true);
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#bot-roster details').first().evaluate(node => node.open), false);
+    assert.equal(await rosterHome.getAttribute('aria-busy'), 'true');
+    assert.equal(await rosterHome.locator('.roster-avatar').evaluate(node => getComputedStyle(node).animationName), 'opening');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await rosterHome.locator('.roster-avatar').evaluate(node => getComputedStyle(node).animationName), 'none');
+    await page.evaluate(() => window.finishBotOpen({ok:true,exact:false,message:'Requested'}));
+    await page.waitForFunction(() => !document.querySelector('.roster-home').hasAttribute('aria-busy'));
+    assert.ok(await page.evaluate(() => window.requests.includes('deck.openBotChat')));
+    assert.deepEqual(await page.evaluate(() => window.lastBotRequest), {botId:'11111111-1111-4111-8111-111111111111',home:true});
+    assert.equal(await page.locator('#bot-roster details, #bot-roster li, #bot-roster summary').count(), 0);
+    assert.equal(await page.getByText('Other chats', {exact:false}).count(), 0);
+    assert.equal(await page.getByRole('button', {name:'Open chat'}).count(), 0);
     await page.evaluate(() => {
       window.savedSegmenter = Intl.Segmenter;
       Intl.Segmenter = undefined;
@@ -433,6 +438,20 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     });
     assert.equal(await page.locator('#bot-roster .roster-avatar').first().textContent(), '👩🏽‍🚀');
     await page.evaluate(() => { Intl.Segmenter = window.savedSegmenter; });
+    await page.evaluate(() => {
+      window.fixture.sessions = [
+        { id:'cli-chat', source:'cli', title:'Actual chat', taskTitle:'Task supplement', workspaceId:'sample', workspace:'Fixture', hostId:'local', provider:'codex', sessionId:'cli-one', terminalId:null, status:'working', stateChangedAt:0 },
+        { id:'host-terminal', source:'orca', title:'Terminal', workspaceId:'sample', workspace:'Fixture', hostId:'local', provider:'codex', sessionId:'terminal-one', terminalId:'terminal', status:'working', stateChangedAt:1 }
+      ];
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    await page.locator('[data-id="cli-chat"]').waitFor();
+    assert.equal(await page.locator('[data-id="cli-chat"] .session-name').textContent(), 'Actual chat');
+    await page.locator('[data-id="cli-chat"]').hover();
+    assert.match(await page.locator('#tooltip').textContent(), /CLI chat title[\s\S]*Task: Task supplement[\s\S]*open the workspace/);
+    await page.locator('[data-id="host-terminal"]').hover();
+    assert.match(await page.locator('#tooltip').textContent(), /focus this terminal/);
+    assert.equal(await page.locator('#bot-roster').isVisible(), true);
     for (const width of [240, 320, 515]) {
       await page.setViewportSize({ width, height: 740 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -441,6 +460,68 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
         return r.width === r.height && r.width === 23;
       }), true);
     }
+    for (const mode of ['warm', 'failure', 'empty', 'cold', 'coldFail', 'stale', 'staleFail']) {
+      const cachePage = await browser.newPage({ viewport: { width: 515, height: 965 } });
+      await cachePage.goto(`http://127.0.0.1:${server.address().port}/?${mode}`);
+      await cachePage.waitForFunction(() => window.requests.includes('deck.get'));
+      assert.equal(await cachePage.locator('#refresh-status').textContent(), '正在更新状态…');
+      assert.equal(await cachePage.evaluate(() => window.requests.filter(x => x === 'deck.get').length), 1);
+      if (mode === 'cold' || mode === 'coldFail') {
+        assert.equal(await cachePage.locator('[data-id="unread"]').count(), 0);
+        assert.match(await cachePage.locator('#notice').textContent(), /Loading/);
+      } else {
+        await cachePage.locator('[data-id="unread"]').waitFor();
+        assert.equal(await cachePage.locator('#inventory').isVisible(), false);
+        assert.equal(await cachePage.locator('[data-id="unread"]').getAttribute('data-unread'), 'unknown');
+        assert.match(await cachePage.locator('[data-id="unread"]').getAttribute('aria-label'), /Last known/);
+      }
+      await cachePage.evaluate(m => { if (m === 'warm') window.fixture.sessions[2].title = 'Updated name'; if (m === 'stale' || m === 'staleFail') { window.fixture.sessions[2].title = 'Newer event'; window.callbacks.forEach(fn => fn(window.fixture)); } window.resolveRefresh(m === 'failure' || m === 'staleFail' || m === 'coldFail' ? 'fail' : m); }, mode);
+      if (mode === 'failure' || mode === 'coldFail') {
+        await cachePage.waitForFunction(() => document.querySelector('#notice').textContent.includes('状态未更新'));
+        assert.equal(await cachePage.locator('#refresh-status').textContent(), '状态未更新');
+        assert.equal(await cachePage.locator('[data-id="unread"]').count(), mode === 'coldFail' ? 0 : 1);
+      } else if (mode === 'staleFail') {
+        await cachePage.waitForFunction(() => document.querySelector('#refresh-status').textContent === '状态未更新');
+        assert.match(await cachePage.locator('[data-id="unread"]').textContent(), /Newer event/);
+      } else if (mode === 'empty') {
+        await cachePage.waitForFunction(() => document.querySelectorAll('#deck [data-id]').length === 0);
+        await cachePage.waitForFunction(() => document.querySelector('#refresh-status').textContent === '');
+      } else {
+        await cachePage.locator('[data-id="unread"]').waitFor();
+        await cachePage.waitForFunction(() => document.querySelector('#refresh-status').textContent === '');
+        if (mode === 'warm') assert.match(await cachePage.locator('[data-id="unread"]').textContent(), /Updated name/);
+        if (mode === 'stale' || mode === 'staleFail') assert.match(await cachePage.locator('[data-id="unread"]').textContent(), /Newer event/);
+      }
+      await cachePage.close();
+    }
+    const visiblePage = await browser.newPage({ viewport: { width: 515, height: 965 } });
+    await visiblePage.goto(`http://127.0.0.1:${server.address().port}/?warm`);
+    await visiblePage.waitForFunction(() => window.requests.includes('deck.get'));
+    await visiblePage.evaluate(() => window.resolveRefresh('warm'));
+    await visiblePage.locator('#refresh:not(:disabled)').waitFor();
+    await visiblePage.evaluate(() => {
+      window.fixture.sessions[2].title = 'Background event';
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await visiblePage.locator('#refresh-status').textContent(), '');
+    await visiblePage.evaluate(() => {
+      window.delayed = new Promise(resolve => { window.resolveRefresh = () => resolve(window.fixture); });
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await visiblePage.locator('#refresh-status').textContent(), '');
+    await visiblePage.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await visiblePage.locator('#refresh-status').textContent(), '正在更新状态…');
+    assert.equal(await visiblePage.evaluate(() => window.requests.filter(x => x === 'deck.get').length), 2);
+    await visiblePage.evaluate(() => { window.callbacks.forEach(fn => fn(window.fixture)); });
+    assert.equal(await visiblePage.locator('#refresh-status').textContent(), '正在更新状态…');
+    await visiblePage.evaluate(() => window.resolveRefresh());
+    await visiblePage.waitForFunction(() => document.querySelector('#refresh-status').textContent === '');
+    await visiblePage.close();
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters', 'local-date-sorts-and-fallback','pending-is-not-native-unread','mark-specific-observed-turn','verified-bot-tooltip','reduced-motion-reminder'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

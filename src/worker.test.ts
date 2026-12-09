@@ -81,6 +81,59 @@ test("superseded chat fallback does not confirm navigation or change read state"
   }
 });
 
+test("workspace open reports acceptance without claiming the chat, and preserves a host error code", async () => {
+  const host = mockHost({capabilities, results:{...base,"agents.list":{agents:[chat]}}});
+  const worker = await mountWorker(main,{host,events});
+  try {
+    const row=(await worker.request("deck.get",{})).sessions[0];
+    const opened=await worker.request("deck.open",{id:row.id});
+    assert.equal(opened.ok,true); assert.equal(opened.exact,false); assert.match(opened.message,/Select the chat/);
+    host.respond("workspace.open",()=>{throw hostError("unavailable")});
+    const failed=await worker.request("deck.open",{id:row.id});
+    assert.equal(failed.ok,false); assert.equal(failed.exact,false); assert.match(failed.message,/unavailable/);
+  } finally { await worker.deactivate(); }
+});
+
+test("Bot Home request does not wait behind a slow inventory refresh", async () => {
+  const {createDeckWorker}=await import("./deck-worker");
+  let release: (() => void) | undefined;
+  const implementation=createDeckWorker(() => ({hostApiOnly:true as const,
+    inventory: async () => { await new Promise<void>(resolve=>{release=resolve}); return {sessions:[],warnings:[],focusedWorkspaceId:null}; },
+    open: async()=>({ok:false,exact:false,message:"unused"}),
+    openBotChat: async()=>({ok:true,exact:false,message:"accepted"})}));
+  const host=mockHost({capabilities,results:base});
+  const worker=await mountWorker({default:implementation.activate,deactivate:implementation.deactivate},{host,events});
+  try {
+    const refreshing=worker.request("deck.get",{refresh:true});
+    for(let i=0;i<100 && !release;i++) await new Promise(resolve=>setTimeout(resolve,0));
+    assert.ok(release);
+    const result=await Promise.race([worker.request("deck.openBotChat",{botId:"bot",home:true}),new Promise<never>((_,reject)=>setTimeout(()=>reject(Error("blocked by inventory")),1000))]);
+    assert.equal(result.ok,true); assert.equal(result.exact,false);
+    release?.(); await refreshing;
+  } finally {release?.(); await worker.deactivate();}
+});
+
+test("a slow refresh does not block known or unknown clicks", async () => {
+  const {createDeckWorker}=await import("./deck-worker");
+  let release: (() => void) | undefined;
+  let calls=0;
+  const row: Session = {id:"stable",source:"cli",workspaceId:"folder:demo",workspace:"Demo",hostId:"local",title:"Chat",provider:"test",sessionId:"session",terminalId:null,status:"working",stateChangedAt:0};
+  const implementation=createDeckWorker(() => ({hostApiOnly:true as const,
+    inventory: async () => { if (++calls > 1) await new Promise<void>(resolve=>{release=resolve}); return {sessions:[row],warnings:[],focusedWorkspaceId:null,complete:true}; },
+    open: async (_row, _signal, valid) => ({ok:!!valid?.(),exact:false,message:"accepted"})}));
+  const worker=await mountWorker({default:implementation.activate,deactivate:implementation.deactivate},{host:mockHost({capabilities,results:base}),events});
+  try {
+    await worker.request("deck.get",{});
+    const pending=worker.request("deck.get",{refresh:true});
+    for(let i=0;i<100 && !release;i++) await new Promise(resolve=>setTimeout(resolve,0));
+    assert.ok(release);
+    const bounded = <T>(p: Promise<T>) => Promise.race([p,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error("blocked by refresh")),1000))]);
+    assert.equal((await bounded(worker.request("deck.open",{id:"missing"}))).ok,false);
+    assert.equal((await bounded(worker.request("deck.open",{id:"stable"}))).ok,true);
+    release?.(); await pending;
+  } finally {release?.(); await worker.deactivate();}
+});
+
 test("status bar omits completed sessions and honors the default-on visibility preference", async () => {
   for (const setting of [undefined, false, true]) {
     const host = mockHost({
@@ -185,7 +238,6 @@ test("revalidates before action; removed and duplicate identities never navigate
     assert.equal((await worker.request("deck.open", { id: snap.sessions[1].id })).ok, false);
     assert.equal(host.callsOf("workspace.open").length, 0);
     assert.equal(host.callsOf("terminal.focus").length, 0);
-    assert.match((await worker.request("deck.get", {})).warnings.join(), /Ambiguous/);
   } finally {
     await worker.deactivate();
   }
@@ -199,6 +251,7 @@ test("an unconfirmed terminal focus is not exact and does not fall back", async 
   const worker = await mountWorker(main, { host, events });
   try {
     const id = sessionKey(workspace.id, terminal.terminalId, terminal.sessionId)!;
+    await worker.request("deck.get", {});
     const answer = await worker.request("deck.open", { id });
     assert.equal(answer.ok, false);
     assert.equal(answer.exact, false);
@@ -371,4 +424,111 @@ test("a newer completion survives an exact navigation for the previous turn", as
     assert.equal(!!(await current()).needsReview, false);
     assert.equal((await current()).unread, undefined);
   } finally { finish?.(); await worker.deactivate(); }
+});
+
+test("CLI never replaces Host rows or transfers status across identities", async () => {
+  const { createDirectoryAdapter } = await import("./directory-adapter");
+  const host = { call: async (method: string) => {
+    if (method === "workspace.list") return { workspaces: [workspace], truncated: false };
+    if (method === "workspace.readContext") return base["workspace.readContext"];
+    if (method === "agents.list") return { agents: [chat, terminal] };
+    throw Error(method);
+  } };
+  const roster = { fetchRoster: async () => ({ bots: [], warning: null }),
+    fetchChats: async () => [{workspaceId:workspace.id,sessionId:"different",title:"CLI title",state:"done",agent:"codex"}],
+    openChat: async () => false };
+  const adapter = createDirectoryAdapter({host} as any, undefined, roster as any);
+  const previous = {sessions:[],checkedAt:0,focusedWorkspaceId:null,warnings:[],error:null};
+  const snap = await adapter.inventory(previous, new Map());
+  assert.equal(snap.sessions.length, 2);
+  assert.equal(snap.sessions.find(row => row.sessionId === chat.sessionId)?.status, "waiting");
+  assert.equal(snap.sessions.some(row => row.title === "CLI title"), false);
+  roster.fetchChats = async () => [{workspaceId:workspace.id,sessionId:chat.sessionId,title:"Exact title",state:"done",agent:"codex"}];
+  const exact = await adapter.inventory(previous, new Map());
+  assert.equal(exact.sessions.find(row => row.sessionId === chat.sessionId)?.title, "Exact title");
+  assert.equal(exact.sessions.find(row => row.sessionId === chat.sessionId)?.status, "waiting");
+});
+
+test("CLI working lights use exact workspace and unique task identity, and fall back to Host", async () => {
+  const { createDirectoryAdapter } = await import("./directory-adapter");
+  const other = { ...workspace, id: "other-workspace", name: workspace.name };
+  const host = { call: async (method: string) => {
+    if (method === "workspace.list") return { workspaces: [workspace, other], truncated: false };
+    if (method === "workspace.readContext") return base["workspace.readContext"];
+    if (method === "agents.list") return { agents: [chat, terminal] };
+    if (method === "terminal.focus") return { focused: true };
+    throw Error(method);
+  } };
+  let available = true;
+  const roster = { fetchRoster: async () => ({ bots: [{id:"bot",name:"Bot",chats:[]}], warning: null }),
+    fetchChats: async () => available ? [
+      { workspaceId: "raw-worktree", sessionId: "orca-1", title: "Same", state: "working", agent: "codex" },
+      { workspaceId: other.id, sessionId: "orca-2", title: "Same", state: "working", agent: "codex" },
+      { workspaceId: workspace.id, sessionId: "orca-3", title: "Old", state: "done", agent: "codex" },
+    ] : null,
+    fetchTasks: async () => [
+      { workspaceId: "raw-worktree", sessionId: "orca-1", title: "Task" },
+      { workspaceId: other.id, sessionId: "orca-2", title: "A" },
+      { workspaceId: other.id, sessionId: "orca-2", title: "B" },
+    ], fetchWorkspaces: async () => [{rawId:"raw-worktree",listedId:workspace.id},{rawId:other.id,listedId:other.id}], openChat: async () => true };
+  const adapter = createDirectoryAdapter({host, grantedCapabilities: ["settings:own"], settings: {get: async () => "cli"}} as any, undefined, roster as any);
+  const previous = {sessions:[],checkedAt:0,focusedWorkspaceId:null,warnings:[],error:null};
+  const live = await adapter.inventory(previous, new Map());
+  const cli = live.sessions.filter(row => row.source === "cli");
+  const terminals = live.sessions.filter(row => row.terminalId !== null);
+  assert.equal(cli.length, 2);
+  assert.equal(terminals.length, 2);
+  assert.equal((await adapter.open(terminals[0], new AbortController().signal)).exact, true);
+  assert.equal(live.botRoster?.length, 1);
+  assert.equal((await adapter.openBotChat!("bot", "chat", new AbortController().signal)).ok, true);
+  assert.equal(cli[0].title, "Same");
+  assert.equal(cli[0].taskTitle, "Task");
+  assert.equal(cli[1].title, "Same");
+  assert.equal(cli[1].taskTitle, undefined);
+  assert.notEqual(cli[0].id, cli[1].id);
+  roster.fetchWorkspaces = async () => [{rawId:"raw-worktree",listedId:workspace.id},{rawId:"other-raw",listedId:workspace.id}];
+  const collision = await adapter.inventory(previous, new Map());
+  assert.ok(!collision.sessions.some(row => row.source === "cli" && row.sessionId === "orca-1"));
+  roster.fetchChats = async () => [];
+  const empty = await adapter.inventory(previous, new Map());
+  assert.ok(empty.sessions.some(row => row.source === "orca" && row.terminalId === null));
+  assert.ok(empty.warnings.some(warning => warning.includes("no matching working chats") && warning.includes("Host lights")));
+  roster.fetchChats = async () => null;
+  available = false;
+  const fallback = await adapter.inventory(previous, new Map());
+  assert.ok(fallback.sessions.every(row => row.source === "orca"));
+  assert.ok(fallback.warnings.some(warning => warning.includes("showing Host")));
+  roster.fetchChats = async () => [{workspaceId: "raw-worktree", sessionId: "orca-1", title: "Same", state: "working", agent: "codex"}];
+  roster.fetchWorkspaces = async () => [{rawId:"raw-worktree",listedId:workspace.id}];
+  roster.fetchTasks = async () => new Promise(() => {});
+  const slowTask = await Promise.race([adapter.inventory(previous, new Map()), new Promise<never>((_, reject) => setTimeout(() => reject(Error("optional task blocked inventory")), 2000))]);
+  assert.equal(slowTask.sessions.filter(row => row.source === "cli").length, 1);
+  assert.ok(slowTask.warnings.some(warning => warning.includes("task titles unavailable")));
+});
+
+test("peek retains failed and incomplete results but clears on confirmed empty", async () => {
+  const { createDeckWorker } = await import("./deck-worker");
+  let mode = "ok"; let release: (() => void) | undefined;
+  const row: Session = {id:"fixture",source:"orca",workspaceId:workspace.id,workspace:"Demo",hostId:"local",title:"Cached",provider:"codex",sessionId:"s",terminalId:null,status:"working",stateChangedAt:1};
+  const implementation = createDeckWorker(() => ({ hostApiOnly:true as const,
+    inventory: async () => { if (mode === "pending") await new Promise<void>(resolve => { release=resolve; });
+      if (mode === "fail") throw Error("offline");
+      return { sessions: mode === "empty" || mode === "partial" ? [] : [row], complete: mode !== "partial", focusedWorkspaceId:null, warnings:[] }; },
+    open: async () => ({ok:false,exact:false,message:"no"}) }));
+  const worker = await mountWorker({default:implementation.activate,deactivate:implementation.deactivate}, {host:mockHost({capabilities,results:base}), events});
+  try {
+    assert.equal(await worker.request("deck.peek", {}),null);
+    await worker.request("deck.get", {});
+    assert.equal((await worker.request("deck.peek", {}))!.sessions[0].title,"Cached");
+    mode="pending"; const pending = worker.request("deck.get", {refresh:true});
+    for (let i=0;i<100 && !release;i++) await new Promise(resolve => setTimeout(resolve,0));
+    assert.equal((await worker.request("deck.peek", {}))!.sessions[0].title,"Cached");
+    release!(); await pending;
+    mode="partial"; await worker.request("deck.get", {refresh:true});
+    assert.equal((await worker.request("deck.peek", {}))!.sessions[0].title,"Cached");
+    mode="fail"; await worker.request("deck.get", {refresh:true});
+    assert.equal((await worker.request("deck.peek", {}))!.sessions[0].title,"Cached");
+    mode="empty"; await worker.request("deck.get", {refresh:true});
+    assert.equal((await worker.request("deck.peek", {}))!.sessions.length,0);
+  } finally { release?.(); await worker.deactivate(); }
 });

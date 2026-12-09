@@ -20,7 +20,9 @@ export function inventoryView(snapshot: Snapshot, shown: number, matching: numbe
         ["Unread", coverage.unreadUnknown ? `${coverage.unreadUnknown} unknown` : "Known for all sessions"],
       ] : []),
       ["Connections", `${connections} verified in this view`],
-      ["Scope", "Local open / observed sessions; excludes saved Bot history."],
+      ["Scope", snapshot.warnings.some(warning => warning.startsWith("CLI mode:"))
+        ? "CLI-reported working chats and Host terminals; chat status is last known, not verified tab visibility."
+        : "Host-observed sessions; excludes saved Bot history."],
     ],
   };
 }

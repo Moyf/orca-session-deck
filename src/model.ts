@@ -48,7 +48,7 @@ export function visibleSessions(
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
     const threshold = completed === "today" ? start.getTime() : now - Number(completed) * 60_000;
-    return row.stateChangedAt > 0 && row.stateChangedAt <= now && row.stateChangedAt >= threshold;
+    return row.timeUnknown === true || (row.stateChangedAt > 0 && row.stateChangedAt <= now && row.stateChangedAt >= threshold);
   });
 }
 export function counts(rows: Session[]) {

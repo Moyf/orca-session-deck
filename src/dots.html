@@ -25,6 +25,7 @@
       <div id="settings-options" role="group" aria-label="Session Deck settings" hidden>
         <fieldset class="settings-group">
           <legend>Display</legend>
+          <label>Session source <select id="session-source"><option value="cli">CLI working chats</option><option value="host">Host sessions</option></select></label>
           <label>Layout <select id="layout">
             <option value="flow">Flow</option><option value="grid">Equal columns</option>
           </select></label>
@@ -54,17 +55,12 @@
       </div>
       <input id="search" type="search" aria-label="Find sessions" placeholder="Find sessions">
     </form>
-    <div id="review-actions" hidden>
-      <select id="review-target" aria-label="Choose a Session Deck reminder"></select>
-      <button type="button" id="acknowledge" disabled>Mark reviewed</button>
-    </div>
     <div id="session-scroll">
       <main id="board">
         <svg id="links" aria-hidden="true"></svg>
         <section id="bot-roster" aria-label="Bot directory" hidden>
           <h2>Bot sessions</h2>
           <div id="bot-roster-list"></div>
-          <p>Chat directory · live status unavailable</p>
         </section>
         <section id="bots" aria-label="Bot sessions" hidden>
           <h2>Bot sessions</h2>

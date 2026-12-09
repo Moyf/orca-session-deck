@@ -23,41 +23,19 @@ const notice = element("notice", "p");
 const feedback = element("feedback", "p");
 const filters = element("filters", "form");
 const settingsToggle = element("settings-toggle", "button");
-const reviewActions = element("review-actions", "div");
-const reviewTarget = element("review-target", "select");
-const acknowledge = element("acknowledge", "button");
-let reviewChoices = new Map<string, { id: string; reviewTurn: number }>();
-function updateReviewActions(rows: readonly Session[]) {
-  const pending = rows.filter(row => row.needsReview === true && row.reviewTurn !== undefined && row.status === "done");
-  reviewActions.hidden = !pending.length;
-  const choices = new Map<string, { id: string; reviewTurn: number }>();
-  const options: [string, string][] = [[`Needs review (${pending.length}): choose a session`, ""]];
-  for (const row of pending) {
-    const entry = { id: row.id, reviewTurn: row.reviewTurn! };
-    const key = JSON.stringify([entry.id, entry.reviewTurn]);
-    choices.set(key, entry);
-    options.push([`${row.workspace} · ${row.title}`, key]);
-  }
-  const previous = reviewTarget.value;
-  // Keep keyboard selection intact through status and layout refreshes.
-  if (options.length !== reviewTarget.options.length || options.some(([label, key], i) =>
-    reviewTarget.options[i]?.value !== key || reviewTarget.options[i]?.text !== label)) {
-    reviewTarget.replaceChildren(...options.map(([label, key]) => new Option(label, key)));
-    reviewTarget.value = choices.has(previous) ? previous : "";
-  }
-  reviewChoices = choices;
-  acknowledge.disabled = !choices.has(reviewTarget.value);
-}
-reviewTarget.addEventListener("change", () => { acknowledge.disabled = !reviewChoices.has(reviewTarget.value); });
-acknowledge.addEventListener("click", async () => {
-  const target = reviewChoices.get(reviewTarget.value);
-  if (!target) return;
-  acknowledge.disabled = true;
-  try { await orca.plugin.request("deck.ack", target); }
-  catch { /* Re-read before offering acknowledgment again; never clear optimistically. */ }
-  if (!panelClosed) void readDeck(false);
-});
 const settingsOptions = element("settings-options", "div");
+const sessionSource = element("session-source", "select");
+async function readSessionSource() {
+  try { const value = await orca.settings.get("sessionSource"); if (value === "host" || value === "cli") sessionSource.value = value; }
+  catch { sessionSource.disabled = true; }
+}
+sessionSource.addEventListener("change", async () => {
+  sessionSource.disabled = true;
+  try { await orca.settings.set("sessionSource", sessionSource.value); }
+  catch { await readSessionSource(); }
+  finally { sessionSource.disabled = false; }
+});
+void readSessionSource();
 const sessionScroll = element("session-scroll", "div");
 const search = element("search", "input");
 const showNames = element("show-names", "input");
@@ -130,6 +108,7 @@ function drawLinks() {
   linksSvg.replaceChildren(...paths);
 }
 let snapshot: Snapshot | null = null;
+let displayStale = false;
 let activeTooltip: Light | null = null;
 let pendingOpen: { id: string; controller: AbortController } | null = null;
 let noticeError = "";
@@ -150,7 +129,8 @@ function showTooltip(light: Light) {
     ? "Click to focus this terminal" : row.navigation === "bot" ? "Click to focus this Bot chat" : snapshot?.hostApiOnly || row.navigation === "workspace" ? "Click to open the workspace; select the chat in Orca"
     : row.tabId ? "Click to activate this tab" : "Tab activation unavailable";
   const unread = row.unread === true ? "Unread" : row.unread === false ? "Read" : "Unread state unknown";
-  tooltip.textContent = `[${context}] ${row.title}\n${statusLabel[row.status]} / ${unread}${row.needsReview ? " · Needs your review (Session Deck)" : ""}\n${action}`;
+  const source = row.source === "cli" ? `CLI chat title · last reported state${row.taskTitle ? `\nTask: ${row.taskTitle}` : ""}\n` : "";
+  tooltip.textContent = `[${context}] ${row.title}\n${source}${statusLabel[row.status]} / ${unread}${row.needsReview ? " · Needs your review (Session Deck)" : ""}\n${action}`;
   tooltip.hidden = false;
   const box = button.getBoundingClientRect();
   const left = Math.max(4, Math.min(box.left, innerWidth - tooltip.offsetWidth - 4));
@@ -205,13 +185,18 @@ async function open(light: Light) {
   clearTimeout(feedbackTimer);
   feedback.hidden = true;
   try {
-    const result = await orca.plugin.request("deck.open", { id: row.id, reviewTurn: row.reviewTurn }, { signal: request.controller.signal, timeoutMs: 30000 });
+    const input = typeof row.reviewTurn === "number" ? { id: row.id, reviewTurn: row.reviewTurn } : { id: row.id };
+    const result = await orca.plugin.request("deck.open", input, { signal: request.controller.signal, timeoutMs: 30000 });
     if (pendingOpen !== request || panelClosed) return;
     feedback.textContent = result.message;
     feedback.dataset.failed = String(!result.ok);
-  } catch {
+  } catch (error) {
     if (pendingOpen !== request || panelClosed) return;
-    feedback.textContent = "Navigation was not confirmed.";
+    const code = (error as { code?: unknown })?.code;
+    const name = (error as { name?: unknown })?.name;
+    const reason = typeof code === "string" && /^[a-z_]+$/.test(code) ? code
+      : name === "TimeoutError" ? "timeout" : "request_failed";
+    feedback.textContent = `Navigation request failed (${reason}); selection was not confirmed.`;
     feedback.dataset.failed = "true";
   } finally {
     light.button.removeAttribute("aria-busy");
@@ -259,6 +244,7 @@ function render() {
   const selected = snapshot.sessions
     .filter(row => !hiddenBots.has(row.id))
     .filter(row => !(hidePausedBots.checked && row.pausedBot) && !(hideSleepingWorkers.checked && row.sleepingWorker))
+    .map(row => displayStale ? { ...row, unread: undefined, needsReview: false, reviewTurn: undefined } : row)
     .map(row => labelBotSession(row, botLayout))
     .filter(row => !query || `${lightTitle(row)} ${row.title} ${row.workspace} ${row.provider}`.toLowerCase().includes(query));
   const group = splitLights(selected, botLayout);
@@ -270,9 +256,10 @@ function render() {
   // Remember default positions independently of the selected sort.
   for (const row of matching) if (!existingOrder.has(row.id)) existingOrder.set(row.id, existingOrder.size);
   const rows = [...sortSessions(visibleBots, sort.value, existingOrder), ...sortSessions(regular, sort.value, existingOrder)].slice(0, 150);
-  updateReviewActions(rows); // Same search/filter and 150-row cap as the visible lights.
   const botIds = new Set(group.bots.map(row => row.id));
   botsSection.hidden = !visibleBots.length;
+  const botHeading = botsSection.querySelector("h2");
+  if (botHeading) botHeading.hidden = !!snapshot.botRoster?.length;
   const ids = new Set(rows.map(row => row.id));
   for (const [id, light] of lights) {
     if (ids.has(id)) continue;
@@ -317,7 +304,7 @@ function render() {
     light.button.dataset.unread = row.unread === true ? "true" : row.unread === false ? "false" : "unknown";
     light.button.dataset.needsReview = String(row.needsReview === true);
     light.button.dataset.id = row.id;
-    light.button.setAttribute("aria-label", `${lightTitle(row)} — ${statusLabel[row.status]}${row.unread === true ? " · Unread" : row.unread === false ? " · Read" : " · Unread unknown"}${row.needsReview ? " · Needs your review (Session Deck)" : ""}`);
+    light.button.setAttribute("aria-label", `${lightTitle(row)} — ${displayStale ? "Last known: " : ""}${statusLabel[row.status]}${row.unread === true ? " · Unread" : row.unread === false ? " · Read" : " · Unread unknown"}${row.needsReview ? " · Needs your review (Session Deck)" : ""}`);
     if (row.status === "offline") light.button.setAttribute("aria-disabled", "true");
     else light.button.removeAttribute("aria-disabled");
   }
@@ -336,7 +323,7 @@ function render() {
   notice.dataset.error = String(!!error);
   notice.hidden = !notice.textContent;
   const info = inventoryView(snapshot, rows.length, totalVisible, links.length);
-  inventory.hidden = false;
+  inventory.hidden = displayStale;
   inventoryCount.textContent = `${rows.length} / ${info.total} sessions`;
   inventoryFiltered.textContent = [info.filtered ? `${info.filtered} filtered` : "", info.limited ? `${info.limited} over display limit` : ""].filter(Boolean).join(" · ");
   inventoryFiltered.hidden = !inventoryFiltered.textContent;
@@ -365,16 +352,28 @@ function botInitial(name: string): string {
 }
 function apply(value: Snapshot) {
   revision++;
+  if (snapshot?.sessions.length && (value.error || (value.complete === false && !value.sessions.length))) {
+    displayStale = true;
+    noticeError = value.error ? "状态未更新，显示上次结果。" : "本次结果为空，显示上次结果；请重新刷新。";
+    render();
+    return;
+  }
   snapshot = value;
+  displayStale = false;
   const roster = value.botRoster || [];
   rosterSection.hidden = !roster.length;
   const rosterKey = JSON.stringify(roster);
   if (rosterKey !== rosterRevision) rosterList.replaceChildren(...roster.map(bot => {
     const name = bot.name.trim() || "Bot";
-    const group = document.createElement("details");
+    const group = document.createElement("div");
     group.className = "roster-bot";
-    const title = document.createElement("summary");
-    title.setAttribute("aria-label", `Bot ${name}, ${bot.chats.length} chats, live status unavailable`);
+    const title = document.createElement("button");
+    title.type = "button";
+    title.className = "roster-home";
+    const canOpen = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bot.id || "");
+    title.disabled = !canOpen;
+    title.title = canOpen ? `Open ${name} Home chat (verified on click)` : `${name} Home chat unavailable`;
+    title.setAttribute("aria-label", title.title);
     const badge = document.createElement("span");
     badge.className = "roster-avatar";
     badge.setAttribute("aria-hidden", "true");
@@ -383,13 +382,20 @@ function apply(value: Snapshot) {
     label.className = "roster-name";
     label.textContent = name;
     title.append(badge, label);
-    const list = document.createElement("ul");
-    list.replaceChildren(...bot.chats.map(chat => {
-      const item = document.createElement("li");
-      item.textContent = `${chat.home ? "Home" : "Chat"} · ${chat.title}`;
-      return item;
-    }));
-    group.append(title, list);
+    if (canOpen) title.addEventListener("click", async () => {
+      title.disabled = true;
+      title.setAttribute("aria-busy", "true");
+      feedback.textContent = "Opening Bot Home…";
+      feedback.dataset.failed = "false";
+      feedback.hidden = false;
+      try {
+        const result = await orca.plugin.request("deck.openBotChat", { botId: bot.id, home: true });
+        feedback.textContent = result.message;
+        feedback.dataset.failed = String(!result.ok);
+      } catch { feedback.textContent = "Bot Home chat open request failed."; feedback.dataset.failed = "true"; }
+      finally { title.disabled = false; title.removeAttribute("aria-busy"); feedback.hidden = false; }
+    });
+    group.append(title);
     return group;
   }));
   rosterRevision = rosterKey;
@@ -412,30 +418,45 @@ function apply(value: Snapshot) {
   render();
   void readCurrentSession();
 }
-async function readDeck(force: boolean) {
-  const requestedAt = revision;
+let foregroundRefresh: Promise<void> | null = null;
+let openingPanel = true;
+function showUpdating() {
+  clearTimeout(refreshTimer);
   refresh.disabled = true;
+  refresh.dataset.state = "busy";
+  refreshStatus.textContent = "正在更新状态…";
+}
+function readDeck(force: boolean): Promise<void> {
+  if (!force) return performRead(false);
+  if (foregroundRefresh) return foregroundRefresh;
+  showUpdating();
+  const pending = performRead(true);
+  foregroundRefresh = pending;
+  void pending.finally(() => { if (foregroundRefresh === pending) foregroundRefresh = null; });
+  return pending;
+}
+async function performRead(force: boolean) {
+  const requestedAt = revision;
   if (force) {
-    clearTimeout(refreshTimer);
-    refresh.dataset.state = "busy";
-    refreshStatus.textContent = "Refreshing…";
+    if (snapshot) { displayStale = true; render(); }
   }
   let refreshed = false;
   try {
     const value = await orca.plugin.request("deck.get", { refresh: force });
     if (revision === requestedAt) apply(value);
-    refreshed = !value.error;
+    refreshed = !value.error && !(value.complete === false && !value.sessions.length);
   } catch {
     if (revision === requestedAt) {
-      noticeError = "Session Deck worker unavailable.";
+      displayStale = true;
+      noticeError = "状态未更新，显示上次结果。";
       render();
     }
   } finally {
-    refresh.disabled = false;
+    if (noticeError) refreshed = false;
     if (force) {
+      refresh.disabled = false;
       refresh.dataset.state = refreshed ? "done" : "failed";
-      refreshStatus.textContent = refreshed ? "Refreshed" : "Refresh failed";
-      if (refreshed) refreshTimer = setTimeout(() => { refreshStatus.textContent = ""; }, 4000);
+      refreshStatus.textContent = refreshed ? "" : "状态未更新";
     }
   }
 }
@@ -485,18 +506,35 @@ const subscription = orca.plugin.on("deck.changed", apply);
 // Workspace events do not cover switches between tabs in the same workspace.
 // Read only selection metadata while this panel is visible, not the full inventory.
 const currentTimer = setInterval(() => { void readCurrentSession(); }, 1500);
-document.addEventListener("visibilitychange", readCurrentSession);
+function onVisibilityChange() {
+  void readCurrentSession();
+  if (!document.hidden && !panelClosed && !openingPanel) void readDeck(true);
+}
+document.addEventListener("visibilitychange", onVisibilityChange);
 window.addEventListener("pagehide", () => {
   panelClosed = true;
   pendingOpen?.controller.abort();
   pendingOpen = null;
   clearInterval(currentTimer);
-  document.removeEventListener("visibilitychange", readCurrentSession);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
   subscription.dispose();
   resize.disconnect();
   clearTimeout(feedbackTimer);
   clearTimeout(refreshTimer);
 }, { once: true });
-void readDeck(false).then(() => {
+async function openPanel() {
+  showUpdating();
+  const requestedAt = revision;
+  try {
+    const cached = await orca.plugin.request("deck.peek", {});
+    if (cached && revision === requestedAt && cached.sessions.length && !cached.error) {
+      apply(cached);
+      displayStale = true;
+      render();
+    }
+  } catch { /* The worker may be starting; refresh remains authoritative. */ }
+  await readDeck(true);
+  openingPanel = false;
   if (snapshot && !snapshot.hostApiOnly) void readBotLayout().then(value => { botLayout = value; render(); });
-});
+}
+void openPanel();

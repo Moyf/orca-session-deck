@@ -2,11 +2,11 @@
   "manifestVersion": 2,
   "id": "session-deck",
   "name": "Session Deck",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "See live agent session lights and status-bar counts. Focus terminal sessions or open the workspace for a chat. Windows desktop.",
   "repository": "https://github.com/Moyf/orca-session-deck",
   "engines": {
-    "orca": ">=1.4.297"
+    "orca": ">=1.4.300"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -24,6 +24,15 @@
       }
     ],
     "settings": [
+      {
+        "key": "sessionSource",
+        "title": "Session light source",
+        "description": "Host preserves existing lights. CLI shows locally reported working chats and Host terminals; other Host chat states remain available in Host mode.",
+        "type": "string",
+        "default": "cli",
+        "enum": ["host", "cli"],
+        "enumLabels": ["Host sessions", "CLI working chats"]
+      },
       {
         "key": "showStatusBar",
         "title": "Show status bar item",
@@ -89,11 +98,6 @@
       "path": "assets/sessions.png",
       "alt": "Compact Session Deck panel showing Bot initials and simulated session status lights.",
       "caption": "See Bot directory entries and session status at a glance."
-    },
-    {
-      "path": "assets/settings.png",
-      "alt": "Narrow Session Deck panel showing an expanded Bot directory and simulated session status lights.",
-      "caption": "Expand a Bot to see its Home and other chats."
     }
   ]
 }
