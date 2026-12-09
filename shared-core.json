@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    "src/bot-layout.ts",
+    "src/deck-adapter.ts",
+    "src/deck-worker.ts",
+    "src/dots.css",
+    "src/dots.html",
+    "src/dots.ts",
+    "src/inactive-bots.ts",
+    "src/inventory-view.ts",
+    "src/light-visuals.ts",
+    "src/model.ts",
+    "src/protocol.ts"
+  ],
+  "directoryAdapterFiles": [
+    "src/directory-adapter.ts",
+    "src/session-timestamps.cjs",
+    "src/session-timestamps.d.cts"
+  ]
+}

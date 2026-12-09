@@ -43,3 +43,11 @@ orca plugin check . --json
 ```
 
 Run `node scripts/dots-smoke.cjs` with Playwright and esbuild to exercise the panel in Chromium using synthetic data. You can point `DECK_TEST_PLAYWRIGHT` and `DECK_TEST_ESBUILD` at existing installs, and `DECK_TEST_CHROMIUM` at Chromium. Licensed under [MIT](LICENSE).
+
+## Maintaining the two editions
+
+This repository is the directory edition. Its static entry point, `src/worker.ts`, selects the directory adapter at build/source-review time; there is no edition switch, remote loader or dependency on the manual-install edition. The only exception to published Host API data is the local timestamp lookup described above. Changes to the directory edition still require catalog review.
+
+The panel, model, request protocol, status bar, refresh queue, and navigation cancellation rules are shared as **plain source**, listed in `shared-core.json`. An independently installed edition pins a full Git commit and vendors those files at their original paths (and the license). The optional `directoryAdapterFiles` list lets it reuse the directory edition’s supported inventory and navigation instead of copying that logic by hand. Updating these files in the downstream edition means changing the pin and regenerating the vendor copy, not maintaining two copies by hand.
+
+Adapter implementations return inventory, open a verified row, and optionally report the active row. Opening a workspace is **not** exact chat focus. The host worker revalidates before opening and refuses missing, offline, cancelled and superseded targets. No adapter grants new permissions to the shared UI. To verify the committed directory payload and capability list, run `node --test tests/directory-boundary.test.cjs` from repository root; CI also tests deliberately contaminated payloads.
