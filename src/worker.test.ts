@@ -1,9 +1,7 @@
 import { assert, hostError, mockHost, mountWorker, test } from "orca/testing";
-import * as implementation from "./worker";
-const main = { ...implementation, default: (orca: Parameters<typeof implementation.activateWithRuntime>[0]) => implementation.activateWithRuntime(orca, null) };
+import * as main from "./worker";
 import { sessionKey, statusOf, visibleSessions } from "./model";
-import type { LocalRuntime } from "./local-runtime.cjs";
-import type { Navigation, Session } from "./protocol";
+import type { Session } from "./protocol";
 
 const workspace = {
   id: "folder:demo",
@@ -49,42 +47,38 @@ const events = [
   "workspace.removed",
 ];
 
-test("actual deck.open handler cancels an older row click while admitting the newer target", async () => {
-  const rows: Session[] = ["one", "two"].map(id => ({ id, source: "orca", workspaceId: workspace.id,
-    workspace: workspace.name, hostId: "local", title: id, provider: "codex", sessionId: id,
-    terminalId: null, status: "done", stateChangedAt: 100 }));
-  const pending: { row: Session; signal?: AbortSignal; resolve: (value: Navigation) => void }[] = [];
-  const runtime: LocalRuntime = {
-    inventory: async () => ({ sessions: rows, relations: [], warnings: [], coverage: {
-      workspaces: 1, agentRows: 2, missing: 0, remote: 0, ambiguous: 0, noTab: 0,
-      unreadUnknown: 0, botHomes: 0, botRows: 0, openChatTabs: 2 } }),
-    activeSession: async () => null,
-    open: (row, signal) => new Promise(resolve => { pending.push({ row, signal, resolve }); }),
-  };
-  const main = { ...implementation, default: (orca: Parameters<typeof implementation.activateWithRuntime>[0]) => implementation.activateWithRuntime(orca, runtime) };
-  const worker = await mountWorker(main, { host: mockHost({ capabilities, results: base }), events });
-  const untilPending = async (count: number) => {
-    for (let attempts = 0; pending.length < count && attempts < 100; attempts++) await Promise.resolve();
-    assert.equal(pending.length, count);
+test("superseded chat fallback does not confirm navigation or change read state", async () => {
+  const pending: (() => void)[] = [];
+  const chats = [chat, { ...chat, sessionId: "chat-two" }];
+  type Result = { opened: true };
+  const open = () => new Promise<Result>(resolve => pending.push(() => resolve({ opened: true })));
+  const host = mockHost({ capabilities, results: { ...base, "agents.list": { agents: chats }, "workspace.open": open } });
+  const worker = await mountWorker(main, { host, events });
+  const waitForPending = async (size: number) => {
+    for (let i = 0; i < 100 && pending.length < size; i++) await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(pending.length, size);
   };
   try {
-    const first = worker.request("deck.open", { id: "one" });
-    await untilPending(1);
-    const duplicate = await worker.request("deck.open", { id: "one" });
-    assert.equal(duplicate.ok, false);
-    assert.equal(pending[0].signal?.aborted, false);
-    const second = worker.request("deck.open", { id: "two" });
-    await untilPending(2);
-    assert.equal(pending[0].signal?.aborted, true);
-    assert.equal(pending[1].signal?.aborted, false);
-    pending[0].resolve({ ok: false, exact: false, message: "Superseded" });
+    const rows = (await worker.request("deck.get", {})).sessions;
+    const first = worker.request("deck.open", { id: rows[0].id });
+    await waitForPending(1);
+    const duplicate = worker.request("deck.open", { id: rows[0].id });
+    const second = worker.request("deck.open", { id: rows[1].id });
+    await waitForPending(2);
+    pending[0]();
+    pending[1]();
+    assert.equal((await duplicate).ok, false);
     assert.equal((await first).ok, false);
-    // Finishing the old handler must not clear the newer in-flight request.
-    assert.equal((await worker.request("deck.open", { id: "two" })).ok, false);
-    pending[1].resolve({ ok: true, exact: true, message: "Confirmed two" });
-    assert.equal((await second).exact, true);
+    const fallback = await second;
+    assert.equal(fallback.ok, true);
+    assert.equal(fallback.exact, false);
+    assert.equal(host.callsOf("workspace.open").length, 2);
+    assert.equal((await worker.request("deck.get", {})).sessions.every(row => row.unread === undefined), true);
     assert.deepEqual(worker.refusals, []);
-  } finally { await worker.deactivate(); }
+  } finally {
+    pending.forEach(resolve => resolve());
+    await worker.deactivate();
+  }
 });
 
 test("status bar omits completed sessions and honors the default-on visibility preference", async () => {
@@ -130,13 +124,19 @@ test("lists nonterminal and terminal rows; exact focus only for terminal", async
   try {
     const snap = await worker.request("deck.get", {});
     assert.equal(snap.focusedWorkspaceId, workspace.id);
+    assert.equal(snap.hostApiOnly, true);
+    assert.deepEqual(await worker.request("deck.active", {}), { id: null });
+    assert.equal(snap.sessions.every(row => row.unread === undefined), true);
     assert.deepEqual(
       snap.sessions.map((row) => row.status),
       ["waiting", "working"],
     );
     assert.equal(host.callsOf("workspace.open").length, 0);
     assert.equal(host.callsOf("terminal.focus").length, 0);
-    assert.equal((await worker.request("deck.open", { id: snap.sessions[0].id })).exact, false);
+    const fallback = await worker.request("deck.open", { id: snap.sessions[0].id });
+    assert.equal(fallback.ok, true);
+    assert.equal(fallback.exact, false);
+    assert.match(fallback.message, /Select the chat in Orca/);
     assert.deepEqual(host.callsOf("workspace.open").at(-1), { workspaceId: workspace.id });
     assert.equal((await worker.request("deck.open", { id: snap.sessions[1].id })).exact, true);
     assert.deepEqual(host.callsOf("terminal.focus").at(-1), { terminalId: terminal.terminalId });

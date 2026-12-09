@@ -111,7 +111,8 @@ function showTooltip(light: Light) {
   const { row, button } = light;
   const context = row.botHome && row.botName ? row.botName : row.branch?.replace(/^(refs\/heads\/|refs\/remotes\/)/, "") || row.workspace;
   const action = row.status === "offline" ? "Session is offline" : row.terminalId
-    ? "Click to focus this terminal" : row.tabId ? "Click to activate this tab" : "Tab activation unavailable";
+    ? "Click to focus this terminal" : snapshot?.hostApiOnly ? "Click to open the workspace; select the chat in Orca"
+    : row.tabId ? "Click to activate this tab" : "Tab activation unavailable";
   const unread = row.unread === true ? "Unread" : row.unread === false ? "Read" : "Unread state unknown";
   tooltip.textContent = `[${context}] ${row.title}\n${statusLabel[row.status]} / ${unread}\n${action}`;
   tooltip.hidden = false;
@@ -138,7 +139,7 @@ function markCurrent(light: Light) {
 }
 
 async function readCurrentSession() {
-  if (panelClosed || document.hidden || currentRequestPending) return;
+  if (panelClosed || document.hidden || currentRequestPending || snapshot?.hostApiOnly) return;
   currentRequestPending = true;
   let id: string | null = null;
   let known = false;
@@ -316,6 +317,20 @@ let revision = 0;
 function apply(value: Snapshot) {
   revision++;
   snapshot = value;
+  if (value.hostApiOnly) {
+    for (const control of [showConnections, hideInactiveBots, hidePausedBots, hideSleepingWorkers]) {
+      control.checked = false;
+      if (control.parentElement) control.parentElement.hidden = true;
+    }
+    for (const option of sort.options) {
+      if (option.value === "created" || option.value === "message") {
+        option.hidden = true;
+        option.disabled = true;
+      }
+    }
+    if (sort.value === "created" || sort.value === "message") sort.value = "default";
+    completed.title = "Time range for completed and idle sessions";
+  }
   noticeError = "";
   render();
   void readCurrentSession();
@@ -372,7 +387,7 @@ filters.addEventListener("input", () => {
 });
 refresh.addEventListener("click", () => {
   hideTooltip();
-  void readBotLayout().then(value => { botLayout = value; render(); });
+  if (snapshot && !snapshot.hostApiOnly) void readBotLayout().then(value => { botLayout = value; render(); });
   void readDeck(true);
 });
 window.addEventListener("resize", hideTooltip);
@@ -404,5 +419,6 @@ window.addEventListener("pagehide", () => {
   clearTimeout(feedbackTimer);
   clearTimeout(refreshTimer);
 }, { once: true });
-void readDeck(false);
-void readBotLayout().then((value) => { botLayout = value; render(); });
+void readDeck(false).then(() => {
+  if (snapshot && !snapshot.hostApiOnly) void readBotLayout().then(value => { botLayout = value; render(); });
+});

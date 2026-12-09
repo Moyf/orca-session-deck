@@ -2,13 +2,9 @@
   "manifestVersion": 2,
   "id": "session-deck",
   "name": "Session Deck",
-  "version": "0.1.3",
-  "description": "See live Bot and agent session lights, follow verified connections, and jump to the exact tab from Orca's sidebar. Windows desktop.",
+  "version": "0.1.4",
+  "description": "See live agent session lights and status-bar counts. Focus terminal sessions or open the workspace for a chat. Windows desktop.",
   "repository": "https://github.com/Moyf/orca-session-deck",
-  "cover": {
-    "path": "assets/cover.png",
-    "alt": "Session Deck for Orca: a live sidebar with Bot avatars, colored session lights and links between sessions, shown with illustrative data."
-  },
   "engines": {
     "orca": ">=1.4.297"
   },
@@ -17,7 +13,10 @@
   "main": "src/worker.ts",
   "contributes": {
     "commands": [
-      { "id": "refresh", "title": "Session Deck: Refresh sessions" },
+      {
+        "id": "refresh",
+        "title": "Session Deck: Refresh sessions"
+      },
       {
         "id": "toggle-sidebar",
         "title": "Session Deck: Toggle right sidebar",
@@ -43,10 +42,18 @@
       }
     ],
     "events": [
-      { "on": "agent.status.changed" },
-      { "on": "workspace.changed" },
-      { "on": "workspace.created" },
-      { "on": "workspace.removed" }
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
     ],
     "panels": [
       {
@@ -62,9 +69,15 @@
     {
       "kind": "workspace:read"
     },
-    { "kind": "agent:read" },
-    { "kind": "workspace:write" },
-    { "kind": "settings:own" }
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "settings:own"
+    }
   ],
   "license": "MIT"
 }

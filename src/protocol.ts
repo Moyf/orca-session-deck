@@ -33,6 +33,8 @@ export type Session = {
 };
 export type Relation = { from: string; to: string; kind: "parent" | "owner"; label: string };
 export type Snapshot = {
+  /** Selection, journal timestamps and Bot lineage are unavailable through the Host API. */
+  hostApiOnly?: true;
   sessions: Session[];
   checkedAt: number;
   focusedWorkspaceId: string | null;

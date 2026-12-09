@@ -1,7 +1,6 @@
 import type { OrcaWorkerApi } from "orca/worker";
 import type { Navigation, Session, Snapshot } from "./protocol";
 import { cleanTitle, counts, sessionKey, statusOf } from "./model";
-import { createLocalRuntime, type LocalRuntime } from "./local-runtime.cjs";
 
 let stop: (() => void) | null = null;
 const errorCode = (error: unknown) => {
@@ -9,12 +8,10 @@ const errorCode = (error: unknown) => {
   return typeof code === "string" && /^[a-z_]+$/.test(code) ? code : "action_failed";
 };
 export default function activate(orca: OrcaWorkerApi): void {
-  activateWithRuntime(orca, createLocalRuntime());
-}
-export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime | null): void {
   stop?.();
   let disposed = false;
   let snapshot: Snapshot = {
+    hostApiOnly: true,
     sessions: [],
     checkedAt: 0,
     focusedWorkspaceId: null,
@@ -65,12 +62,6 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   }
   async function refresh(): Promise<Snapshot> {
     try {
-      if (runtime) {
-        const result = await runtime.inventory();
-        const context = await orca.host.call("workspace.readContext");
-        snapshot = { ...result, checkedAt: Date.now(), focusedWorkspaceId: context?.workspaceId || null, error: null };
-        return publish();
-      }
       const result = await orca.host.call("workspace.list", { includeStatus: true });
       const context = await orca.host.call("workspace.readContext");
       const warnings: string[] = [];
@@ -147,6 +138,7 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
       if (ambiguous.size)
         warnings.push("Ambiguous session identities were omitted; counts are partial.");
       snapshot = {
+        hostApiOnly: true,
         sessions: [...unique.values()],
         checkedAt: Date.now(),
         focusedWorkspaceId: context?.workspaceId || null,
@@ -166,18 +158,8 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   orca.panels.handle("deck.get", ({ refresh: force }) =>
     serial(() => (force || !snapshot.checkedAt ? refresh() : Promise.resolve(snapshot))),
   );
-  orca.panels.handle("deck.active", async () => {
-    if (!runtime || snapshot.error || disposed) return { id: null };
-    try {
-      const before = await orca.host.call("workspace.readContext");
-      if (!before?.workspaceId) return { id: null };
-      const id = await runtime.activeSession(before.workspaceId, snapshot.sessions);
-      const after = await orca.host.call("workspace.readContext");
-      return { id: !disposed && before.workspaceId === after?.workspaceId ? id : null };
-    } catch {
-      return { id: null };
-    }
-  });
+  // The Host API does not expose which individual pane is selected.
+  orca.panels.handle("deck.active", () => ({ id: null }));
   orca.panels.handle("deck.open", async ({ id }, { signal }): Promise<Navigation> => {
     if (opening?.id === id)
       return {
@@ -215,13 +197,6 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
             : "Orca did not confirm terminal focus; no request was repeated.",
         };
       }
-      if (runtime) {
-        const answer = await runtime.open(row, navigationSignal);
-        // Reconcile independently; the navigation reply must not wait behind a
-        // full inventory/roster refresh and outlive the panel request deadline.
-        if (!navigationSignal.aborted && !disposed) void serial(refresh).catch(() => undefined);
-        return answer;
-      }
       const result = await orca.host.call("workspace.open", { workspaceId: row.workspaceId }, { signal: navigationSignal });
       if (navigationSignal.aborted || disposed)
         return { ok: false, exact: false, message: "Navigation was superseded by a newer click." };
@@ -231,7 +206,7 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
         ok: true,
         exact: false,
         message:
-          "Workspace opened. Select the chat in Orca; the official plugin API cannot focus an exact native or Bot chat.",
+          "Workspace open requested. Select the chat in Orca; the Host API cannot focus an exact chat.",
       };
     } catch (error) {
       return {
@@ -250,12 +225,6 @@ export function activateWithRuntime(orca: OrcaWorkerApi, runtime: LocalRuntime |
   subscriptions.push(
     orca.events.on("agent.status.changed", (event) =>
       serial(async () => {
-        if (runtime) {
-          // A new completion can change the current-turn read mark and lineage.
-          // Re-read authority instead of carrying the previous turn's read flag.
-          await refresh();
-          return;
-        }
         const matches = snapshot.sessions.filter(
           (row) =>
             (event.workspaceListId ? row.workspaceId === event.workspaceListId : true) &&

@@ -26,7 +26,7 @@ let avatarFile = 'fixture.png';
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 (async () => {
   const bundle = await esbuild.build({ entryPoints: [join(root, 'dots.ts')], bundle: true, write: false, format: 'esm', platform: 'browser' });
-  const init = `window.fixture=${JSON.stringify(snapshot)};window.currentSession='parent';window.callbacks=[];window.orca={plugin:{request:async(name)=>name==='deck.active'?{id:window.currentSession}:name==='deck.open'?{ok:false,exact:false,message:'Fixture failed activation'}:window.fixture,on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
+  const init = `window.fixture=${JSON.stringify(snapshot)};window.currentSession='parent';window.callbacks=[];window.requests=[];window.orca={plugin:{request:async(name)=>{window.requests.push(name);return name==='deck.active'?{id:window.currentSession}:name==='deck.open'?(window.fixture.hostApiOnly?{ok:true,exact:false,message:'Workspace open requested. Select the chat in Orca.'}:{ok:false,exact:false,message:'Fixture failed activation'}):window.fixture},on:(_,fn)=>{window.callbacks.push(fn);return{dispose(){}}}}};window.fixtureUpdate=(id,unread)=>{window.fixture.sessions=window.fixture.sessions.map(r=>r.id===id?{...r,unread}:r);window.callbacks.forEach(fn=>fn(window.fixture))};`;
   const server = createServer((request, response) => {
     if (request.url === '/dots.ts') { response.setHeader('Content-Type', 'text/javascript'); response.end(bundle.outputFiles[0].text); }
     else if (request.url === '/dots.css') { response.setHeader('Content-Type', 'text/css'); response.end(readFileSync(join(root, 'dots.css'))); }
@@ -37,7 +37,7 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.DECK_TEST_CHROMIUM });
     const page = await browser.newPage({ viewport: { width: 515, height: 965 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -326,7 +326,25 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     assert.equal(await page.locator('#notice').getAttribute('data-error'), 'true');
     await page.locator('#refresh').click();
     await page.waitForFunction(() => document.querySelector('#refresh-status').textContent === 'Refresh failed');
+    await page.evaluate(() => {
+      window.requests.length = 0;
+      window.fixture = { hostApiOnly: true, checkedAt: Date.now(), focusedWorkspaceId: 'sample', warnings: [], error: null,
+        sessions: [{ id: 'host-chat', title: 'Chat session', source: 'orca', workspaceId: 'sample',
+          workspace: 'Example workspace', hostId: 'local', provider: 'agent', sessionId: 'sample-chat',
+          terminalId: null, status: 'waiting', stateChangedAt: Date.now() }] };
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    await page.locator('[data-id="host-chat"]').waitFor();
+    if (await settings.getAttribute('aria-expanded') === 'false') await settings.click();
+    assert.equal(await page.locator('#show-connections').isVisible(), false);
+    assert.equal(await page.locator('#hide-inactive-bots').isVisible(), false);
+    assert.equal(await page.locator('#sort option[value="message"]').evaluate(node => node.disabled && node.hidden), true);
+    await page.locator('[data-id="host-chat"]').hover();
+    assert.match(await page.locator('#tooltip').textContent(), /Click to open the workspace/);
+    await page.locator('[data-id="host-chat"]').click();
+    assert.match(await page.locator('#feedback').textContent(), /Select the chat/);
+    assert.equal(await page.locator('[data-id="host-chat"]').getAttribute('aria-current'), null);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout'], errors: 0 }));
+    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
