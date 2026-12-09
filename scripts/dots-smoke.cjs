@@ -344,7 +344,29 @@ const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
     await page.locator('[data-id="host-chat"]').click();
     assert.match(await page.locator('#feedback').textContent(), /Select the chat/);
     assert.equal(await page.locator('[data-id="host-chat"]').getAttribute('aria-current'), null);
+    await page.evaluate(() => {
+      const first = window.fixture.sessions[0];
+      window.fixture.sessions.push({ ...first, id: 'time-one', createdAt: 100, lastMessageAt: 250 },
+        { ...first, id: 'time-two', createdAt: 200, lastMessageAt: 150 });
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    const ordered = () => page.locator('#deck .light-button').evaluateAll(nodes => nodes.map(node => node.dataset.id));
+    await page.locator('#sort').selectOption('message');
+    assert.deepEqual(await ordered(), ['time-one', 'time-two', 'host-chat']);
+    await page.locator('#sort').selectOption('created');
+    assert.deepEqual(await ordered(), ['time-two', 'time-one', 'host-chat']);
+    await page.evaluate(() => {
+      for (const row of window.fixture.sessions) delete row.createdAt;
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await page.locator('#sort').inputValue(), 'default');
+    assert.equal(await page.locator('#sort option[value="message"]').isDisabled(), false);
+    await page.evaluate(() => {
+      window.fixture.sessions[1].createdAt = 100;
+      window.callbacks.forEach(fn => fn(window.fixture));
+    });
+    assert.equal(await page.locator('#sort').inputValue(), 'created');
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters'], errors: 0 }));
+    console.log(JSON.stringify({ ok: true, checks: ['late-avatar-layout', 'refresh-avatar-source', 'stable-lamp', 'default-on', 'saved-off', 'child-hover', 'keyboard-parent', 'owner-label', 'curves', 'read/unread/unknown', 'failed-open-preserves-unread', 'new-click-cancels-old', 'pending-duplicate-deduped', 'stale-open-reply-ignored', 'read-to-new-unread', 'narrow-layout', 'official-host-workspace-fallback', 'official-host-filters', 'local-date-sorts-and-fallback'], errors: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

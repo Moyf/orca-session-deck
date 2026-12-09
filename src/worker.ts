@@ -2,6 +2,8 @@ import type { OrcaWorkerApi } from "orca/worker";
 import type { Navigation, Session, Snapshot } from "./protocol";
 import { cleanTitle, counts, sessionKey, statusOf } from "./model";
 
+import { readSessionTimestamps } from "./session-timestamps.cjs";
+
 let stop: (() => void) | null = null;
 const errorCode = (error: unknown) => {
   const code = (error as { code?: unknown })?.code;
@@ -120,7 +122,7 @@ export default function activate(orca: OrcaWorkerApi): void {
               );
               return snapshot.sessions
                 .filter((row) => row.workspaceId === workspace.id)
-                .map((row) => ({ ...row, status: "offline" as const }));
+                .map((row) => ({ ...row, createdAt: undefined, lastMessageAt: undefined, status: "offline" as const }));
             }
           }),
         );
@@ -139,7 +141,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         warnings.push("Ambiguous session identities were omitted; counts are partial.");
       snapshot = {
         hostApiOnly: true,
-        sessions: [...unique.values()],
+        sessions: readSessionTimestamps([...unique.values()]),
         checkedAt: Date.now(),
         focusedWorkspaceId: context?.workspaceId || null,
         warnings: [...new Set(warnings)],
@@ -148,7 +150,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     } catch (error) {
       snapshot = {
         ...snapshot,
-        sessions: snapshot.sessions.map((row) => ({ ...row, status: "offline" })),
+        sessions: snapshot.sessions.map((row) => ({ ...row, createdAt: undefined, lastMessageAt: undefined, status: "offline" })),
         error: `Session inventory unavailable (${errorCode(error)}). Refresh to retry.`,
       };
     }

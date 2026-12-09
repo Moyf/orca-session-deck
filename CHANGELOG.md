@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.5] — 2026-12-09
+
+- Restore Last message and Creation time sorting for verifiably matched local chats through the reviewer-approved read-only timestamp lookup. No private runtime transport, conversation content, or read/unread mutation.
+
 ## [0.1.4] — 2026-12-09
 
 - Use only the published Orca Host API. Remove the private runtime, vendored transport, local session database lookup and private Bot helper scripts.

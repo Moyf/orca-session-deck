@@ -263,3 +263,30 @@ test("ported model preserves status and completed-window boundary semantics", ()
     [boundary],
   );
 });
+
+test("local timestamp exception projects dates only for official, matching nonterminal sessions", async () => {
+  const { withTimestampFixture } = await import("../tests/timestamp-fixture.cjs");
+  await withTimestampFixture(async () => {
+    const extras = ["wrong-workspace", "other-host", "wsl-chat", "empty-chat", "mismatched-journal", "shared-provider-session", "wrong-provider", "bare-canonical"];
+    const agents = [chat, terminal, ...extras.map(sessionId => ({ ...chat, sessionId }))];
+    const host = mockHost({ capabilities, results: { ...base, "agents.list": { agents } } });
+    const worker = await mountWorker(main, { host, events });
+    try {
+      const snap = await worker.request("deck.get", {});
+      const get = (id: string) => snap.sessions.find(row => row.sessionId === id);
+      assert.equal(snap.error, null);
+      assert.equal(snap.sessions.length, agents.length);
+      assert.equal(get("chat-one")?.createdAt, 101);
+      assert.equal(get("chat-one")?.lastMessageAt, 303);
+      assert.equal(get("empty-chat")?.createdAt, 101);
+      assert.equal(get("empty-chat")?.lastMessageAt, undefined);
+      for (const id of ["term-session", "wrong-workspace", "other-host", "wsl-chat", "mismatched-journal", "shared-provider-session", "wrong-provider", "bare-canonical"])
+        assert.equal(get(id)?.createdAt, undefined);
+      assert.equal(get("unlisted-chat"), undefined);
+      assert.equal(JSON.stringify(snap).includes("NEVER_RETURN_THIS"), false);
+      assert.equal(snap.sessions.some(row => row.unread !== undefined), false);
+      assert.deepEqual(await worker.request("deck.active", {}), { id: null });
+      assert.deepEqual(worker.refusals, []);
+    } finally { await worker.deactivate(); }
+  });
+});

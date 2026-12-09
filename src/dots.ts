@@ -313,6 +313,7 @@ function render() {
   inventoryNotes.hidden = !info.notes.length;
 }
 
+let preferredSort = "default";
 let revision = 0;
 function apply(value: Snapshot) {
   revision++;
@@ -324,11 +325,12 @@ function apply(value: Snapshot) {
     }
     for (const option of sort.options) {
       if (option.value === "created" || option.value === "message") {
-        option.hidden = true;
-        option.disabled = true;
+        const field = option.value === "created" ? "createdAt" : "lastMessageAt";
+        const available = value.sessions.some(row => typeof row[field] === "number");
+        option.hidden = option.disabled = !available;
       }
     }
-    if (sort.value === "created" || sort.value === "message") sort.value = "default";
+    sort.value = Array.from(sort.options).some(option => option.value === preferredSort && !option.disabled) ? preferredSort : "default";
     completed.title = "Time range for completed and idle sessions";
   }
   noticeError = "";
@@ -372,14 +374,15 @@ settingsToggle.addEventListener("click", () => setSettingsOpen(settingsOptions.h
 const preferencesKey = "session-deck.controls.v1";
 try {
   const saved = readControls(JSON.parse(localStorage.getItem(preferencesKey) || "null"));
-  state.value = saved.state; completed.value = saved.completed; layout.value = saved.layout; sort.value = saved.sort;
+  state.value = saved.state; completed.value = saved.completed; layout.value = saved.layout; sort.value = preferredSort = saved.sort;
   showNames.checked = saved.showNames; showConnections.checked = saved.showConnections;
   hideInactiveBots.checked = saved.hideInactiveBots;
   hidePausedBots.checked = saved.hidePausedBots;
   hideSleepingWorkers.checked = saved.hideSleepingWorkers;
 } catch { /* Defaults remain usable when local storage is unavailable. */ }
-filters.addEventListener("input", () => {
-  try { localStorage.setItem(preferencesKey, JSON.stringify({ state: state.value, completed: completed.value, layout: layout.value, sort: sort.value,
+filters.addEventListener("input", (event) => {
+  if (event.target === sort) preferredSort = sort.value;
+  try { localStorage.setItem(preferencesKey, JSON.stringify({ state: state.value, completed: completed.value, layout: layout.value, sort: preferredSort,
     showNames: showNames.checked, showConnections: showConnections.checked,
     hideInactiveBots: hideInactiveBots.checked, hidePausedBots: hidePausedBots.checked,
     hideSleepingWorkers: hideSleepingWorkers.checked })); } catch { /* No new storage capability. */ }

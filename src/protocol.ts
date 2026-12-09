@@ -33,7 +33,7 @@ export type Session = {
 };
 export type Relation = { from: string; to: string; kind: "parent" | "owner"; label: string };
 export type Snapshot = {
-  /** Selection, journal timestamps and Bot lineage are unavailable through the Host API. */
+  /** Inventory/navigation use the Host API; timestamps may use the documented local read-only exception. */
   hostApiOnly?: true;
   sessions: Session[];
   checkedAt: number;

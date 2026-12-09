@@ -12,8 +12,8 @@ Enable the plugin and approve the capabilities below. Click the status item to t
 
 - **Lights and counts:** see sessions the Orca Host API exposes. Yellow means working, orange means waiting, green means done, and red means failed. The status bar shows working, waiting and error counts. You can hide the status item in plugin settings without disabling the panel.
 - **Click a light:** a terminal light focuses that exact terminal when Orca confirms it. A chat light requests opening its workspace; select the chat there. Session Deck does not claim exact chat navigation or mark any session read, even on a successful click. A failed or cancelled click does not acknowledge a turn or retry the action.
-- **Display:** search by name; filter by state and completion window; choose Flow or Equal columns; sort by Orca’s inventory order or name. **Details** shows inventory warnings, including partial counts.
-- **Coverage:** the Host API does not expose the entire saved Bot/chat inventory, active chat tab, per-turn unread marks, message/creation timestamps, or verified Bot-to-worker connections. This version does not infer those values. Unread is unknown, so lights do not flash or dim based on a guessed read state.
+- **Display:** search by name; filter by state and completion window; choose Flow or Equal columns; sort by Orca’s inventory order or name. **Last message** and **Creation time** are available when the corresponding timestamp can be matched to a visible local chat; unknown values sort last. **Details** shows inventory warnings, including partial counts.
+- **Coverage:** the Host API does not expose the entire saved Bot/chat inventory, active chat tab, per-turn unread marks, or verified Bot-to-worker connections. This version does not infer those values. Unread is unknown, so lights do not flash or dim based on a guessed read state.
 
 ## Permissions and privacy
 
@@ -25,9 +25,11 @@ Enable the plugin and approve the capabilities below. Click the status item to t
 | `workspace:write` | Focus a terminal or open a workspace only after an explicit click. |
 | `settings:own` | Read the plugin’s status bar visibility preference. |
 
-This version uses only Orca’s published Host API. It does not read Orca profile files, its private runtime credentials, or its local session database; it does not read message content, send input, or write read/unread marks. Display preferences are kept in the panel’s local storage. There is no telemetry.
+Inventory, status and navigation use Orca’s published Host API. The plugin does not look up Orca’s private runtime credentials, connect to its private transport, send input, or write read/unread marks. Display preferences are kept in the panel’s local storage. There is no telemetry.
 
-Exact chat focus needs a supported API. See Orca’s open requests for [structured chat focus](https://github.com/stablyai/orca/issues/57775) and [Bot/chat context](https://github.com/stablyai/orca/issues/60887).
+**Narrow, read-only timestamp exception:** for **Last message** and **Creation time**, the worker opens the local Orca `agent-session-domain.db` in SQLite read-only mode, using the profile directory provided by Orca to the worker. It resolves timestamps for local chats already listed by the Host API; it does not export message content or query remote chats, and it does not transmit results. If the profile, database, schema or identity cannot be verified, those timestamps remain unavailable. This follows [the directory reviewer’s timestamp exception](https://github.com/Moyf/orca-session-deck/issues/1#issuecomment-7521137022); the lookup will migrate to the published Host API once it exposes these timestamps.
+
+Exact ordinary structured-chat focus still needs a supported API. This release does not invoke the public Bot chat CLI. See Orca’s open requests for [structured chat focus](https://github.com/stablyai/orca/issues/57775) and [Bot/chat context](https://github.com/stablyai/orca/issues/60887).
 
 ## Development
 
@@ -36,6 +38,7 @@ orca plugin types . --json
 tsc -p . --noEmit
 orca plugin validate . --json
 orca plugin test . --json
+node --test tests/timestamps.test.cjs
 orca plugin check . --json
 ```
 
